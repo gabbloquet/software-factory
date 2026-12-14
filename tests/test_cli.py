@@ -133,3 +133,32 @@ def test_review_refuses_a_receipt_that_does_not_match_the_code(repo, tmp_path, m
     code = main(["review", str(receipt_path), "--repo", str(repo.path)])
 
     assert code == 3
+
+
+def test_seal_signs_in_a_separate_step_without_running_any_code(repo, tmp_path, monkeypatch):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    monkeypatch.delenv("FACTORY_HMAC_KEY", raising=False)
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    assert "hmac_sha256" not in json.loads(receipt_path.read_text())
+
+    monkeypatch.setenv("FACTORY_HMAC_KEY", "ci-secret")
+    assert main(["seal", str(receipt_path), "--repo", str(repo.path), "--head", "HEAD"]) == 0
+
+    check = ["check-receipt", str(receipt_path), "--repo", str(repo.path), "--require-verified"]
+    assert main(check) == 0
+
+
+def test_seal_refuses_a_receipt_for_another_commit(repo, tmp_path, monkeypatch):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    repo.write("calc.py", "def add(a, b):\n    return 5\n")
+    repo.commit("later")
+    monkeypatch.setenv("FACTORY_HMAC_KEY", "ci-secret")
+
+    assert main(["seal", str(receipt_path), "--repo", str(repo.path), "--head", "HEAD"]) == 1

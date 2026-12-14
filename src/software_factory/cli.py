@@ -2,6 +2,7 @@
 
 Codes de sortie de `verify` : 0 VERIFIED, 1 FAILED, 2 UNCONFIRMED.
 Codes de sortie de `check-receipt` : 0 VALID, 1 STALE, 2 TAMPERED, 3 intact mais non VERIFIED.
+Codes de sortie de `seal` : 0 signé, 1 reçu d'un autre commit, 2 reçu retouché ou clé absente.
 Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide.
 La clé de signature vient de `FACTORY_HMAC_KEY` (secret de CI, jamais lisible par l'agent).
 """
@@ -13,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from software_factory.receipt import ReceiptStatus, check_receipt
+from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt, sign
 from software_factory.snapshot import tree_of_commit
 from software_factory.verify import verify
 
@@ -73,6 +74,28 @@ def _check_receipt(args: argparse.Namespace) -> int:
     return CHECK_EXIT[status]
 
 
+def _seal(args: argparse.Namespace) -> int:
+    key = _key()
+    if key is None:
+        print("FACTORY_HMAC_KEY absent")
+        return 2
+    repository = Path(args.repo).resolve()
+    path = Path(args.receipt)
+    receipt = json.loads(path.read_text())
+    tree = tree_of_commit(repository, _commit(repository, args.head))
+    if receipt.get("body", {}).get("head", {}).get("tree") != tree:
+        print("STALE: le reçu ne correspond pas à ce commit")
+        return 1
+    try:
+        signed = sign(receipt, key)
+    except ReceiptError as error:
+        print(f"TAMPERED: {error}")
+        return 2
+    path.write_text(json.dumps(signed, indent=2, ensure_ascii=False) + "\n")
+    print(f"signé : {signed['id']}")
+    return 0
+
+
 def _review(args: argparse.Namespace) -> int:
     from software_factory.review import GeminiReviewer, review_delivery
 
@@ -126,6 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--head", default="HEAD")
     check.add_argument("--require-verified", action="store_true")
     check.set_defaults(handler=_check_receipt)
+
+    seal_ = commands.add_parser("seal", help="signe un reçu produit sans clé (étape séparée)")
+    seal_.add_argument("receipt")
+    seal_.add_argument("--repo", default=".")
+    seal_.add_argument("--head", default="HEAD")
+    seal_.set_defaults(handler=_seal)
 
     review = commands.add_parser("review", help="revue par un autre fournisseur (Gemini)")
     review.add_argument("receipt")

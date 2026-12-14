@@ -12,6 +12,10 @@ from enum import StrEnum
 from typing import Any
 
 
+class ReceiptError(Exception):
+    pass
+
+
 class ReceiptStatus(StrEnum):
     VALID = "VALID"
     STALE = "STALE"
@@ -36,6 +40,17 @@ def seal(body: dict[str, Any], key: bytes | None) -> dict[str, Any]:
     if key is not None:
         receipt["hmac_sha256"] = _signature(receipt["id"], key)
     return receipt
+
+
+def sign(receipt: dict[str, Any], key: bytes) -> dict[str, Any]:
+    """Signe après coup un reçu scellé sans clé, s'il n'a pas été retouché depuis.
+
+    En CI, la vérification tourne sans la clé (le code vérifié ne peut pas la lire) ;
+    une étape séparée signe ensuite.
+    """
+    if receipt.get("id") != _digest(receipt.get("body", {})):
+        raise ReceiptError("le corps du reçu ne correspond plus à son empreinte")
+    return seal(receipt["body"], key)
 
 
 def check_receipt(

@@ -64,3 +64,21 @@ def test_sealing_does_not_share_state_with_the_caller():
     receipt["body"]["verdict"] = "REFUTED"
 
     assert body["verdict"] == "VERIFIED"
+
+
+def test_signing_an_unsigned_receipt_later_gives_the_same_result_as_sealing_with_the_key():
+    from software_factory.receipt import sign
+
+    assert sign(seal(BODY, key=None), key=b"k") == seal(BODY, key=b"k")
+
+
+def test_signing_refuses_a_receipt_edited_since_it_was_sealed():
+    import pytest
+
+    from software_factory.receipt import ReceiptError, sign
+
+    receipt = seal(BODY, key=None)
+    receipt["body"]["verdict"] = "FAILED"
+
+    with pytest.raises(ReceiptError):
+        sign(receipt, key=b"k")
