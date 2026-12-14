@@ -1,0 +1,120 @@
+import json
+import sys
+
+from software_factory.cli import main
+
+PYTEST = f"{sys.executable} -m pytest -q -p no:cacheprovider"
+
+
+def project(repo):
+    repo.write("factory.toml", f'[tests]\ncommand = "{PYTEST}"\n')
+    repo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    repo.write(
+        "tests/test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+    )
+    repo.write(
+        "conftest.py",
+        "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parent))\n",
+    )
+    return repo.commit("base")
+
+
+def test_verify_writes_a_signed_receipt_and_exits_by_verdict(repo, tmp_path, monkeypatch, capsys):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    monkeypatch.setenv("FACTORY_HMAC_KEY", "ci-secret")
+
+    code = main(
+        [
+            "verify",
+            "--repo",
+            str(repo.path),
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--out",
+            str(receipt_path),
+        ]
+    )
+
+    assert code == 0
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt["body"]["verdict"] == "VERIFIED"
+    assert "hmac_sha256" in receipt
+    assert "VERIFIED" in capsys.readouterr().out
+
+
+def test_verify_reads_the_agent_claim_and_fails_a_refuted_one(repo, tmp_path):
+    project(repo)
+    repo.write(
+        "tests/test_calc.py",
+        "from calc import add\n\ndef test_add():\n    assert add(2, 3) == -1\n",
+    )
+    repo.commit("green")
+    claim = tmp_path / "proof.json"
+    claim.write_text(json.dumps({"status": "success", "summary": "all tests pass"}))
+
+    code = main(
+        [
+            "verify",
+            "--repo",
+            str(repo.path),
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--claim",
+            str(claim),
+            "--out",
+            str(tmp_path / "receipt.json"),
+        ]
+    )
+
+    assert code == 1
+    receipt = json.loads((tmp_path / "receipt.json").read_text())
+    assert receipt["body"]["claim_check"] == "REFUTED"
+
+
+def test_check_receipt_tells_valid_stale_and_tampered_apart(repo, tmp_path, monkeypatch):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    monkeypatch.setenv("FACTORY_HMAC_KEY", "ci-secret")
+    main(
+        [
+            "verify",
+            "--repo",
+            str(repo.path),
+            "--base",
+            "HEAD~1",
+            "--head",
+            "HEAD",
+            "--out",
+            str(receipt_path),
+        ]
+    )
+    check = [
+        "check-receipt",
+        str(receipt_path),
+        "--repo",
+        str(repo.path),
+        "--head",
+        "HEAD",
+        "--require-verified",
+    ]
+
+    assert main(check) == 0
+
+    repo.write("calc.py", "def add(a, b):\n    return 5\n")
+    repo.commit("later change")
+    assert main(check) == 1
+
+    receipt = json.loads(receipt_path.read_text())
+    receipt["body"]["verdict"] = "VERIFIED"
+    receipt["body"]["checks"] = []
+    receipt_path.write_text(json.dumps(receipt))
+    assert main(check) == 2
