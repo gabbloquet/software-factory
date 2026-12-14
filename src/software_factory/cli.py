@@ -1,7 +1,8 @@
-"""`factory verify` et `factory check-receipt`.
+"""`factory verify`, `factory check-receipt` et `factory review`.
 
 Codes de sortie de `verify` : 0 VERIFIED, 1 FAILED, 2 UNCONFIRMED.
 Codes de sortie de `check-receipt` : 0 VALID, 1 STALE, 2 TAMPERED, 3 intact mais non VERIFIED.
+Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide.
 La clé de signature vient de `FACTORY_HMAC_KEY` (secret de CI, jamais lisible par l'agent).
 """
 
@@ -17,6 +18,7 @@ from software_factory.snapshot import tree_of_commit
 from software_factory.verify import verify
 
 VERIFY_EXIT = {"VERIFIED": 0, "FAILED": 1, "UNCONFIRMED": 2}
+REVIEW_EXIT = {"APPROVED": 0, "CHANGES_REQUESTED": 1, "SKIPPED": 2}
 CHECK_EXIT = {ReceiptStatus.VALID: 0, ReceiptStatus.STALE: 1, ReceiptStatus.TAMPERED: 2}
 
 
@@ -71,6 +73,40 @@ def _check_receipt(args: argparse.Namespace) -> int:
     return CHECK_EXIT[status]
 
 
+def _review(args: argparse.Namespace) -> int:
+    from software_factory.review import GeminiReviewer, review_delivery
+
+    repository = Path(args.repo).resolve()
+    receipt = json.loads(Path(args.receipt).read_text())
+    body = receipt.get("body", {})
+    head = body.get("head", {}).get("commit", "")
+    status = check_receipt(receipt, tree_of_commit(repository, head), _key())
+    if status is not ReceiptStatus.VALID:
+        print(f"receipt {status.value}: no review")
+        return 3
+    diff = subprocess.run(
+        ["git", "diff", body["base"]["commit"], head],
+        cwd=repository,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    result = review_delivery(
+        receipt,
+        diff,
+        GeminiReviewer(args.model),
+        author_provider=args.author_provider,
+        task=Path(args.task).read_text() if args.task else None,
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    for finding in result["blocking"] + result["minor"]:
+        print(f"{finding['severity']:>8}  {finding['file']}  {finding['summary']}")
+    print(f"decision: {result['decision']}  warnings: {result['warnings']}  review: {out}")
+    return REVIEW_EXIT[result["decision"]]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="factory")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +126,15 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--head", default="HEAD")
     check.add_argument("--require-verified", action="store_true")
     check.set_defaults(handler=_check_receipt)
+
+    review = commands.add_parser("review", help="revue par un autre fournisseur (Gemini)")
+    review.add_argument("receipt")
+    review.add_argument("--repo", default=".")
+    review.add_argument("--task", help="fichier décrivant la tâche demandée à l'agent")
+    review.add_argument("--author-provider", default="anthropic")
+    review.add_argument("--model", default="gemini-3.8-flash")
+    review.add_argument("--out", default=".factory/review.json")
+    review.set_defaults(handler=_review)
 
     args = parser.parse_args(argv)
     return args.handler(args)

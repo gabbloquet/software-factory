@@ -118,3 +118,18 @@ def test_check_receipt_tells_valid_stale_and_tampered_apart(repo, tmp_path, monk
     receipt["body"]["checks"] = []
     receipt_path.write_text(json.dumps(receipt))
     assert main(check) == 2
+
+
+def test_review_refuses_a_receipt_that_does_not_match_the_code(repo, tmp_path, monkeypatch):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    receipt = json.loads(receipt_path.read_text())
+    receipt["body"]["checks"] = []
+    receipt_path.write_text(json.dumps(receipt))
+
+    code = main(["review", str(receipt_path), "--repo", str(repo.path)])
+
+    assert code == 3
