@@ -1,0 +1,131 @@
+name: software-factory
+description: "Livraison vérifiée : preuve rejouée hors de portée de l'agent, reçu signé, revue par un autre fournisseur"
+author: gabbloquet
+
+inputs:
+  base:
+    description: "Commit de base (PR : github.event.pull_request.base.sha ; push : github.event.before)"
+    required: true
+  head:
+    description: "Commit livré (PR : github.event.pull_request.head.sha ; push : github.sha)"
+    required: true
+  hmac-key:
+    description: "Clé de signature des reçus (secret FACTORY_HMAC_KEY)"
+    required: true
+  google-api-key:
+    description: "Clé Gemini pour la revue par un autre fournisseur ; vide = pas de revue"
+    required: false
+    default: ""
+  author-provider:
+    description: "Fournisseur du modèle qui a écrit le code (une revue par le même est signalée)"
+    required: false
+    default: "anthropic"
+  review-model:
+    description: "Modèle Gemini de la revue"
+    required: false
+    default: "gemini-3.8-flash"
+  claim:
+    description: "proof.json écrit par l'agent, relatif à la racine du dépôt ; vide = aucun"
+    required: false
+    default: ""
+  heldout:
+    description: "Répertoire de tests cachés sur le runner (jamais dans le dépôt de l'agent) ; vide = aucun"
+    required: false
+    default: ""
+
+outputs:
+  verdict:
+    description: "VERIFIED, FAILED ou UNCONFIRMED"
+    value: ${{ steps.verify.outputs.verdict }}
+  decision:
+    description: "APPROVED, CHANGES_REQUESTED, SKIPPED, ou vide sans revue"
+    value: ${{ steps.review.outputs.decision }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10
+
+    - name: Installer factory
+      shell: bash
+      run: |
+        uv venv -q "$RUNNER_TEMP/factory-venv"
+        uv pip install -q --python "$RUNNER_TEMP/factory-venv" "software-factory[review] @ file://$GITHUB_ACTION_PATH"
+        echo "FACTORY=$RUNNER_TEMP/factory-venv/bin/factory" >> "$GITHUB_ENV"
+
+    - name: Rejouer la preuve (sans clé)
+      id: verify
+      shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+        CLAIM: ${{ inputs.claim }}
+        HELDOUT: ${{ inputs.heldout }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/factory"
+        if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git rev-parse "$HEAD~1"); fi
+        args=(--base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/factory/receipt.json")
+        if [[ -n "$CLAIM" && -f "$CLAIM" ]]; then args+=(--claim "$CLAIM"); fi
+        if [[ -n "$HELDOUT" ]]; then args+=(--heldout "$HELDOUT"); fi
+        set +e
+        "$FACTORY" verify "${args[@]}" | tee "$RUNNER_TEMP/factory/verify.txt"
+        set -e
+        verdict=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["body"]["verdict"])' "$RUNNER_TEMP/factory/receipt.json")
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+    - name: Signer le reçu (étape séparée)
+      shell: bash
+      env:
+        FACTORY_HMAC_KEY: ${{ inputs.hmac-key }}
+        HEAD: ${{ inputs.head }}
+      run: '"$FACTORY" seal "$RUNNER_TEMP/factory/receipt.json" --head "$HEAD"'
+
+    - name: Revue par un autre fournisseur
+      id: review
+      if: inputs.google-api-key != '' && steps.verify.outputs.verdict == 'VERIFIED'
+      shell: bash
+      env:
+        FACTORY_HMAC_KEY: ${{ inputs.hmac-key }}
+        GOOGLE_API_KEY: ${{ inputs.google-api-key }}
+        AUTHOR: ${{ inputs.author-provider }}
+        MODEL: ${{ inputs.review-model }}
+      run: |
+        set +e
+        "$FACTORY" review "$RUNNER_TEMP/factory/receipt.json" --author-provider "$AUTHOR" \
+          --model "$MODEL" --out "$RUNNER_TEMP/factory/review.json" | tee "$RUNNER_TEMP/factory/review.txt"
+        set -e
+        decision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decision"])' "$RUNNER_TEMP/factory/review.json")
+        echo "decision=$decision" >> "$GITHUB_OUTPUT"
+
+    - name: Garder le reçu
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: factory-receipt
+        path: ${{ runner.temp }}/factory/
+        if-no-files-found: ignore
+
+    - name: Décision
+      shell: bash
+      env:
+        VERDICT: ${{ steps.verify.outputs.verdict }}
+        DECISION: ${{ steps.review.outputs.decision }}
+      run: |
+        {
+          echo "## software-factory"
+          echo
+          echo "**Verdict :** \`$VERDICT\` · **Revue :** \`${DECISION:-aucune}\`"
+          echo
+          echo '```'
+          cat "$RUNNER_TEMP/factory/verify.txt"
+          [[ -f "$RUNNER_TEMP/factory/review.txt" ]] && cat "$RUNNER_TEMP/factory/review.txt"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$VERDICT" != "VERIFIED" ]]; then
+          echo "::error::Verdict $VERDICT : la livraison n'est pas vérifiée"
+          exit 1
+        fi
+        if [[ "$DECISION" == "CHANGES_REQUESTED" ]]; then
+          echo "::error::La revue demande des changements (voir l'artefact factory-receipt)"
+          exit 1
+        fi

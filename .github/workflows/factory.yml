@@ -1,0 +1,26 @@
+# Le dépôt se vérifie avec sa propre Action (./), à chaque PR et à chaque push sur main.
+# Secrets : FACTORY_HMAC_KEY (obligatoire), GOOGLE_API_KEY (facultatif : sans elle, pas de revue).
+# Ne jamais passer en pull_request_target : le code d'une PR tournerait avec les secrets.
+name: factory
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          base: ${{ github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.event.pull_request.head.sha || github.sha }}
+          hmac-key: ${{ secrets.FACTORY_HMAC_KEY }}
+          google-api-key: ${{ secrets.GOOGLE_API_KEY }}
