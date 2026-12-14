@@ -4,6 +4,7 @@ L'empreinte rend toute retouche visible. La signature, calculée avec une clé q
 ne lit pas (secret de CI), empêche de fabriquer un reçu cohérent de toutes pièces.
 """
 
+import copy
 import hashlib
 import hmac
 import json
@@ -30,7 +31,8 @@ def _signature(receipt_id: str, key: bytes) -> str:
 
 
 def seal(body: dict[str, Any], key: bytes | None) -> dict[str, Any]:
-    receipt: dict[str, Any] = {"id": _digest(body), "body": body}
+    frozen = copy.deepcopy(body)
+    receipt: dict[str, Any] = {"id": _digest(frozen), "body": frozen}
     if key is not None:
         receipt["hmac_sha256"] = _signature(receipt["id"], key)
     return receipt

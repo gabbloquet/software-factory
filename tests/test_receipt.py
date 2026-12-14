@@ -55,3 +55,12 @@ def test_a_receipt_for_another_tree_is_stale():
     status = check_receipt(receipt, current_tree={"calc.py": "h2"}, key=b"k")
 
     assert status == ReceiptStatus.STALE
+
+
+def test_sealing_does_not_share_state_with_the_caller():
+    body = {"verdict": "VERIFIED", "head": {"tree": {}}}
+    receipt = seal(body, key=None)
+
+    receipt["body"]["verdict"] = "REFUTED"
+
+    assert body["verdict"] == "VERIFIED"
