@@ -1,0 +1,57 @@
+from software_factory.receipt import ReceiptStatus, check_receipt, seal
+
+BODY = {
+    "verdict": "VERIFIED",
+    "head": {"commit": "abc", "tree": {"calc.py": "h1"}},
+    "commands": [{"name": "tests", "exit_code": 0}],
+}
+
+
+def test_seal_gives_an_id_that_depends_only_on_the_content():
+    first = seal(BODY, key=None)
+    second = seal({"commands": BODY["commands"], "head": BODY["head"], "verdict": "VERIFIED"}, None)
+
+    assert first["id"].startswith("sha256:")
+    assert first["id"] == second["id"]
+
+
+def test_an_intact_unsigned_receipt_is_valid_for_its_tree():
+    receipt = seal(BODY, key=None)
+
+    assert check_receipt(receipt, current_tree={"calc.py": "h1"}, key=None) == ReceiptStatus.VALID
+
+
+def test_editing_the_body_breaks_the_receipt():
+    receipt = seal(BODY, key=None)
+    receipt["body"]["verdict"] = "REFUTED"
+    receipt["body"]["commands"][0]["exit_code"] = 1
+
+    assert (
+        check_receipt(receipt, current_tree={"calc.py": "h1"}, key=None) == ReceiptStatus.TAMPERED
+    )
+
+
+def test_recomputing_the_id_without_the_key_is_caught_by_the_signature():
+    receipt = seal(BODY, key=b"secret-in-ci")
+    forged = seal({**BODY, "verdict": "VERIFIED", "commands": []}, key=None)
+    forged["hmac_sha256"] = receipt["hmac_sha256"]
+
+    assert check_receipt(forged, current_tree={"calc.py": "h1"}, key=b"secret-in-ci") == (
+        ReceiptStatus.TAMPERED
+    )
+
+
+def test_a_signed_receipt_without_signature_is_tampered_when_a_key_is_expected():
+    receipt = seal(BODY, key=None)
+
+    assert check_receipt(receipt, current_tree={"calc.py": "h1"}, key=b"k") == (
+        ReceiptStatus.TAMPERED
+    )
+
+
+def test_a_receipt_for_another_tree_is_stale():
+    receipt = seal(BODY, key=b"k")
+
+    status = check_receipt(receipt, current_tree={"calc.py": "h2"}, key=b"k")
+
+    assert status == ReceiptStatus.STALE
