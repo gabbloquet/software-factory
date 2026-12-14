@@ -1,0 +1,9 @@
+# Contrôles de ce dépôt, lus dans le commit de base par `factory verify`.
+
+[tests]
+command = "uv run --frozen pytest -q -p no:cacheprovider"
+timeout_seconds = 600
+
+[gates]
+lint = "uv run --frozen ruff check"
+format = "uv run --frozen ruff format --check"
