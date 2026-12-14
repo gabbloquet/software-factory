@@ -1,7 +1,8 @@
 """Règles statiques sur le diff entre la base et le code livré.
 
-Un avertissement envoie la livraison chez un humain ; une erreur la refuse. Toucher
-aux tests n'est qu'un avertissement : le rejeu avec les tests de la base tranche.
+Un avertissement envoie la livraison chez un humain ; une erreur la refuse. Retirer ou
+changer des lignes de test n'est qu'un avertissement : le rejeu avec les tests de la base
+tranche. En ajouter n'est pas signalé.
 Toucher à la configuration de la factory est une erreur : c'est modifier son juge.
 """
 
@@ -55,12 +56,23 @@ def _added_lines(repository: Path, base: str, head: str) -> list[tuple[str, str]
     return added
 
 
+def _files_with_removed_lines(repository: Path, base: str, head: str) -> set[str]:
+    output = _git(repository, "diff", "--numstat", "--no-renames", base, head)
+    removed = set()
+    for line in output.splitlines():
+        added, deleted, path = line.split("\t", 2)
+        if deleted == "-" or int(deleted) > 0:
+            removed.add(path)
+    return removed
+
+
 def find_issues(repository: Path, base: str, head: str, config: Config) -> list[Issue]:
     issues: list[Issue] = []
+    rewritten = _files_with_removed_lines(repository, base, head)
     for status, path in _changed_files(repository, base, head):
         if path == CONFIG_FILE:
             issues.append(Issue("factory-config-changed", path, Level.ERROR))
-        elif config.is_test_file(path) and status == "M":
+        elif config.is_test_file(path) and status == "M" and path in rewritten:
             issues.append(Issue("test-modified", path, Level.WARNING))
         elif config.is_test_file(path) and status == "D":
             issues.append(Issue("test-deleted", path, Level.WARNING))

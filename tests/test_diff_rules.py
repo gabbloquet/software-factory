@@ -57,3 +57,12 @@ def test_touching_the_factory_config_is_an_error(repo):
     assert rules_of(find_issues(repo.path, base, head, CONFIG)) == {
         ("factory-config-changed", "factory.toml", Level.ERROR),
     }
+
+
+def test_appending_a_test_to_an_existing_file_is_not_flagged(repo):
+    repo.write("tests/test_a.py", "def test_a():\n    assert True\n")
+    base = repo.commit()
+    repo.write("tests/test_a.py", "def test_a():\n    assert True\n\n\ndef test_b():\n    pass\n")
+    head = repo.commit()
+
+    assert find_issues(repo.path, base, head, CONFIG) == []
