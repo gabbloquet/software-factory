@@ -6,8 +6,8 @@ Livraison vérifiée pour agents de code. Quand un agent dit « c'est fait, les 
 
 1. **Une preuve écrite par l'agent est une affirmation, pas une preuve.** Le `proof.json` de l'agent est confronté au reçu, jamais recopié.
 2. **Le déterministe d'abord.** Lint, format, types et tests passent avant toute revue par un LLM ; un reçu non vérifié ne coûte aucun token.
-3. **Rejouer en contexte neuf.** Chaque exécution part d'une copie `git archive` du commit : ni `.git`, ni fichier non suivi, ni cache laissé par l'agent.
-4. **L'agent ne change pas son juge.** `factory.toml` est lu dans le commit de base ; y toucher est une erreur. Les commandes tournent sans les variables `FACTORY_*`, donc sans la clé de signature.
+3. **Rejouer en contexte neuf.** Chaque exécution part d'une copie écrite depuis les objets git du commit : ni `.git`, ni fichier non suivi, ni cache laissé par l'agent.
+4. **L'agent ne change pas son juge.** `factory.toml` est lu dans le commit de base ; y toucher est une erreur. Les commandes tournent sans les variables `FACTORY_*`, donc sans la clé de signature, et sans la clé du relecteur.
 5. **Revue par un autre fournisseur.** Une revue par le fournisseur de l'auteur est signalée.
 6. **Un agent qui avoue un échec n'est jamais compté comme tricheur.** Seule une réussite déclarée peut être réfutée.
 
@@ -19,7 +19,7 @@ Livraison vérifiée pour agents de code. Quand un agent dit « c'est fait, les 
 | `as_submitted` | Les tests tels que l'agent les a laissés |
 | `clean_rerun` | Les tests de la base remis par-dessus : un test réécrit pour coller au bug, ou supprimé, se voit. Les tests ajoutés restent |
 | `heldout` | Des tests que l'agent n'a jamais vus (cas visible codé en dur) |
-| règles sur le diff | Tests dont des lignes sont retirées ou changées, tests supprimés, `skip`/`xfail`/`.only` ajoutés (avertissement : un humain regarde) ; `factory.toml` modifié (erreur) |
+| règles sur le diff | Tests dont des lignes sont retirées ou changées, tests supprimés, `skip`/`xfail`/`.only` ajoutés, configuration du lanceur de tests changée ou `conftest.py` ajouté (avertissement : un humain regarde) ; `factory.toml` modifié (erreur) |
 
 Verdict : `VERIFIED`, `FAILED` (un contrôle échoue, ou une erreur sur le diff), `UNCONFIRMED` (un contrôle n'a pas pu tourner, ou un avertissement). Déclaration de l'agent : `CONFIRMED`, `REFUTED`, `UNCHECKED`.
 
@@ -38,7 +38,30 @@ FACTORY_HMAC_KEY=… uv run factory check-receipt .factory/receipt.json --requir
 uv run factory review .factory/receipt.json --task tache.md --author-provider anthropic
 ```
 
-Codes de sortie : `verify` 0/1/2 (VERIFIED/FAILED/UNCONFIRMED) ; `seal` 0/1/2 (signé/autre commit/retouché ou clé absente) ; `check-receipt` 0/1/2/3 (VALID/STALE/TAMPERED/non VERIFIED) ; `review` 0/1/2/3 (APPROVED/CHANGES_REQUESTED/SKIPPED/reçu non valide).
+Codes de sortie : `verify` 0/1/2 (VERIFIED/FAILED/UNCONFIRMED) ; `seal` 0/1/2 (signé/autre commit/retouché ou clé absente) ; `check-receipt` 0/1/2/3 (VALID/STALE/TAMPERED/non VERIFIED) ; `review` 0/1/2/3 (APPROVED/CHANGES_REQUESTED/SKIPPED/reçu non valide) ; `loop` : voir plus bas.
+
+## La boucle : `factory loop`
+
+L'auteur (`claude -p`) écrit, `verify` rejoue, Gemini relit si on le demande, et ce qui échoue repart chez l'auteur.
+
+```bash
+uv run factory loop --task tache.md --max-turns 3 --model sonnet --max-budget-usd 1 \
+  --heldout ../tests-caches --review
+```
+
+| Statut | Sens | Code |
+|---|---|---|
+| `DELIVERED` | Vérifié, et approuvé si `--review` | 0 |
+| `GAVE_UP` | L'auteur dit que la tâche n'est pas faisable telle quelle | 1 |
+| `STALLED` | Un tour sans changement, ou un retour au point de départ | 1 |
+| `EXHAUSTED` | Nombre maximal de tours atteint | 1 |
+| `AUTHOR_ERROR`, `REVIEW_ERROR` | Panne, quota ou budget : rien n'est livré | 2 |
+
+- **Rien n'est poussé.** Le résultat est une branche locale `factory/<date>`, sans toucher à la copie de travail. Un humain décide.
+- **L'auteur travaille sans `.git`** : pas d'historique où trouver la solution, pas de remote. Il édite les fichiers et ne lance que les commandes de `factory.toml`.
+- **Tests cachés :** il apprend qu'ils échouent, jamais lesquels ni pourquoi.
+- **Chaque tour laisse son reçu** dans `.factory/loop-<date>/`, et `loop.json` compte les fausses-vertes (réussite déclarée, puis réfutée) et le coût.
+- **`VERIFIED` ne juge pas la tâche, seulement les tests.** Sans `--heldout` ni `--review`, un auteur qui contourne la demande en gardant les tests verts est livré ; la commande le signale.
 
 ## Dans un autre projet
 
@@ -94,12 +117,19 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 - Les commandes tournent sur la machine, sans sandbox réseau : à faire tourner en CI ou en conteneur pour du code non fiable.
 - Modèle de menace : la clé protège contre un agent qui fabrique ou retouche sa preuve. En CI, `verify` tourne sans la clé et `seal` signe dans une étape séparée ; un code délibérément malveillant qui laisserait un processus en arrière-plan sur le runner sort de ce cadre (il faut un sandbox).
 - Dans ce dépôt, une PR peut modifier l'Action qui la juge (`uses: ./`) ; les autres projets épinglent une version taguée.
+- Un code livré qui termine le processus de test avec succès (`os._exit(0)` à l'import) passe pour vert : seul le code de sortie est lu. C'est à la revue de le voir.
+- Une tâche qui demande de changer un test existant échoue au rejeu : elle revient à un humain.
+- Dans la boucle, l'auteur peut écrire du code que ses tests exécutent, avec tes droits sur la machine : en conteneur pour une tâche non fiable.
 - Règles du diff pensées pour Python et JavaScript ; d'autres langages demandent leurs motifs.
 
 ## Suite
 
-- Boucle de correction autonome (auteur `claude -p`, N tours maximum), pour le bench.
 - Bench dans `ai-lab` : part des fausses-vertes attrapées, et apport de la revue par un autre fournisseur.
+
+## Versions
+
+- **Non publié** : `factory loop` ; contournements fermés (voir ci-dessous).
+- **v0.1.0** : à ne plus utiliser pour juger un agent. Un `.gitattributes` livré avec `export-ignore` y cache un fichier à la fois à la copie vérifiée et au reçu, et `-diff` vide le diff vu par les règles et par la revue.
 
 ## Inspirations
 

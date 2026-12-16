@@ -233,3 +233,16 @@ def test_going_back_to_the_starting_point_is_never_a_delivery(repo):
     result = run_loop(repo.path, base, "Add a feature", author)
 
     assert result["status"] == "STALLED"
+
+
+def test_the_result_says_who_judged_the_task_itself(project, tmp_path):
+    repo, base = project
+    (tmp_path / "heldout").mkdir()
+
+    def judges(**options):
+        author = ScriptedAuthor(({"calc.py": FIXED}, DONE))
+        return run_loop(repo.path, base, "Fix add", author, **options)["task_judges"]
+
+    assert judges() == []
+    assert judges(heldout=tmp_path / "heldout") == ["heldout"]
+    assert judges(reviewer=ScriptedReviewer([])) == ["review"]

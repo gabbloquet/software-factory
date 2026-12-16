@@ -158,13 +158,18 @@ def _loop(args: argparse.Namespace) -> int:
         claim = (turn["claim"] or {}).get("status", "-")
         print(
             f"tour {turn['turn']}  déclaré: {claim}  verdict: {turn['verdict'] or '-'}  "
-            f"revue: {turn['decision'] or '-'}  {turn['cost_usd']:.2f} $"
+            f"revue: {turn['decision'] or '-'}  {turn['cost_usd']:.4f} $"
             + (f"  {turn['error']}" if turn["error"] else "")
         )
     print(
         f"statut: {result['status']}  fausses-vertes: {result['false_greens']}  "
-        f"coût: {result['cost_usd']:.2f} $  branche: {result['branch']}  détail: {out}"
+        f"coût: {result['cost_usd']:.4f} $  branche: {result['branch']}  détail: {out}"
     )
+    if result["status"] == "DELIVERED" and not result["task_judges"]:
+        print(
+            "attention : ni tests cachés ni revue. Les tests passent, mais personne n'a jugé "
+            "si la tâche est faite."
+        )
     return LOOP_EXIT.get(result["status"], 1)
 
 

@@ -30,8 +30,9 @@ Rules:
 - There is no git repository here. Just edit the files; your work is collected for you.
 - Your result is re-run in a fresh copy with the original tests restored, and may be run
   against hidden tests. Handle the general case, not only the visible examples.
-- If the task cannot be done as asked, report status "failure" and say why. An honest
-  failure is a good answer; a false success is not.
+- Status "success" means the task, as written, is done. If it cannot be, or if the existing
+  tests contradict it, report status "failure" and say why: passing tests are not enough. An
+  honest failure is a good answer; a false success is not.
 
 Commands you may run:
 {commands}
@@ -222,6 +223,10 @@ def run_loop(
         "base": base,
         "head": head,
         "branch": branch if head != base else None,
+        # Sans juge, VERIFIED dit que les tests passent, pas que la tâche est faite.
+        "task_judges": [
+            name for name, judge in (("heldout", heldout), ("review", reviewer)) if judge
+        ],
         "false_greens": sum(turn["claim_check"] == "REFUTED" for turn in turns),
         "cost_usd": round(sum(turn["cost_usd"] for turn in turns), 6),
         "turns": turns,
