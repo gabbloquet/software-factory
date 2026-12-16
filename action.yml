@@ -44,7 +44,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@v10
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
     - name: Installer factory
       shell: bash
@@ -99,7 +99,7 @@ runs:
 
     - name: Garder le reçu
       if: always()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: factory-receipt
         path: ${{ runner.temp }}/factory/
