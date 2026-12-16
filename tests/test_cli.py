@@ -162,3 +162,32 @@ def test_seal_refuses_a_receipt_for_another_commit(repo, tmp_path, monkeypatch):
     monkeypatch.setenv("FACTORY_HMAC_KEY", "ci-secret")
 
     assert main(["seal", str(receipt_path), "--repo", str(repo.path), "--head", "HEAD"]) == 1
+
+
+def test_loop_exits_by_status_and_leaves_a_branch(repo, tmp_path, monkeypatch, capsys):
+    from software_factory.author import AuthorReport
+
+    project(repo)
+    task = tmp_path / "task.md"
+    task.write_text("Fix add")
+    fixes = iter(["def add(a, b):\n    return 5 + 0 * a\n# done\n", None])
+
+    class FakeClaude:
+        provider = "anthropic"
+
+        def __init__(self, commands, **options):
+            assert commands == [PYTEST]
+            assert options["model"] == "haiku"
+
+        def __call__(self, prompt, workspace):
+            if content := next(fixes):
+                (workspace / "calc.py").write_text(content)
+            return AuthorReport({"status": "success", "summary": "ok"}, 0.01)
+
+    monkeypatch.setattr("software_factory.author.ClaudeAuthor", FakeClaude)
+    arguments = ["loop", "--repo", str(repo.path), "--task", str(task), "--model", "haiku"]
+
+    assert main([*arguments, "--branch", "factory/ok", "--out", str(tmp_path / "a")]) == 0
+    assert "DELIVERED" in capsys.readouterr().out
+    assert "done" in repo.git("show", "factory/ok:calc.py")
+    assert main([*arguments, "--branch", "factory/ko", "--out", str(tmp_path / "b")]) == 1

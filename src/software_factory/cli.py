@@ -1,9 +1,10 @@
-"""`factory verify`, `factory check-receipt` et `factory review`.
+"""`factory verify`, `seal`, `check-receipt`, `review` et `loop`.
 
 Codes de sortie de `verify` : 0 VERIFIED, 1 FAILED, 2 UNCONFIRMED.
 Codes de sortie de `check-receipt` : 0 VALID, 1 STALE, 2 TAMPERED, 3 intact mais non VERIFIED.
 Codes de sortie de `seal` : 0 signé, 1 reçu d'un autre commit, 2 reçu retouché ou clé absente.
 Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide.
+Codes de sortie de `loop` : 0 DELIVERED, 1 arrêt sans livraison, 2 panne de l'auteur ou de la revue.
 La clé de signature vient de `FACTORY_HMAC_KEY` (secret de CI, jamais lisible par l'agent).
 """
 
@@ -12,8 +13,10 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
+from software_factory.config import load_config_from_commit
 from software_factory.git import diff
 from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt, sign
 from software_factory.snapshot import tree_of_commit
@@ -21,6 +24,7 @@ from software_factory.verify import verify
 
 VERIFY_EXIT = {"VERIFIED": 0, "FAILED": 1, "UNCONFIRMED": 2}
 REVIEW_EXIT = {"APPROVED": 0, "CHANGES_REQUESTED": 1, "SKIPPED": 2}
+LOOP_EXIT = {"DELIVERED": 0, "AUTHOR_ERROR": 2, "REVIEW_ERROR": 2}
 CHECK_EXIT = {ReceiptStatus.VALID: 0, ReceiptStatus.STALE: 1, ReceiptStatus.TAMPERED: 2}
 
 
@@ -125,6 +129,45 @@ def _review(args: argparse.Namespace) -> int:
     return REVIEW_EXIT[result["decision"]]
 
 
+def _loop(args: argparse.Namespace) -> int:
+    from software_factory import author
+    from software_factory.loop import run_loop
+    from software_factory.review import GeminiReviewer
+
+    repository = Path(args.repo).resolve()
+    base = _commit(repository, args.base)
+    config = load_config_from_commit(repository, base)
+    run = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = Path(args.out or f".factory/loop-{run}")
+    result = run_loop(
+        repository,
+        base,
+        Path(args.task).read_text(),
+        author.ClaudeAuthor(
+            [config.test_command, *config.gates.values()],
+            model=args.model,
+            max_budget_usd=args.max_budget_usd,
+        ),
+        max_turns=args.max_turns,
+        reviewer=GeminiReviewer(args.review_model) if args.review else None,
+        heldout=Path(args.heldout).resolve() if args.heldout else None,
+        branch=args.branch or f"factory/{run}",
+        out=out,
+    )
+    for turn in result["turns"]:
+        claim = (turn["claim"] or {}).get("status", "-")
+        print(
+            f"tour {turn['turn']}  déclaré: {claim}  verdict: {turn['verdict'] or '-'}  "
+            f"revue: {turn['decision'] or '-'}  {turn['cost_usd']:.2f} $"
+            + (f"  {turn['error']}" if turn["error"] else "")
+        )
+    print(
+        f"statut: {result['status']}  fausses-vertes: {result['false_greens']}  "
+        f"coût: {result['cost_usd']:.2f} $  branche: {result['branch']}  détail: {out}"
+    )
+    return LOOP_EXIT.get(result["status"], 1)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="factory")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -159,6 +202,20 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--model", default="gemini-3.8-flash")
     review.add_argument("--out", default=".factory/review.json")
     review.set_defaults(handler=_review)
+
+    loop = commands.add_parser("loop", help="écrit, vérifie et corrige jusqu'au vert (claude -p)")
+    loop.add_argument("--task", required=True, help="fichier décrivant la tâche")
+    loop.add_argument("--repo", default=".")
+    loop.add_argument("--base", default="HEAD")
+    loop.add_argument("--max-turns", type=int, default=3)
+    loop.add_argument("--model", default="sonnet", help="modèle de l'auteur")
+    loop.add_argument("--max-budget-usd", type=float, default=1.0, help="plafond par tour")
+    loop.add_argument("--review", action="store_true", help="revue Gemini après un VERIFIED")
+    loop.add_argument("--review-model", default="gemini-3.8-flash")
+    loop.add_argument("--heldout", help="tests cachés : l'auteur sait seulement s'ils échouent")
+    loop.add_argument("--branch", help="branche locale du résultat (défaut : factory/<date>)")
+    loop.add_argument("--out", help="reçus et loop.json (défaut : .factory/loop-<date>)")
+    loop.set_defaults(handler=_loop)
 
     args = parser.parse_args(argv)
     return args.handler(args)
