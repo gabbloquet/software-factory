@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from software_factory.git import diff
 from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt, sign
 from software_factory.snapshot import tree_of_commit
 from software_factory.verify import verify
@@ -107,16 +108,10 @@ def _review(args: argparse.Namespace) -> int:
     if status is not ReceiptStatus.VALID:
         print(f"receipt {status.value}: no review")
         return 3
-    diff = subprocess.run(
-        ["git", "diff", body["base"]["commit"], head],
-        cwd=repository,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+    changes = diff(repository, body["base"]["commit"], head)
     result = review_delivery(
         receipt,
-        diff,
+        changes,
         GeminiReviewer(args.model),
         author_provider=args.author_provider,
         task=Path(args.task).read_text() if args.task else None,

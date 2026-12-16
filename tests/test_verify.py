@@ -158,3 +158,32 @@ def test_the_receipt_is_signed_and_bound_to_the_head_tree(buggy_project):
     assert check_receipt(receipt, current, key=b"ci-secret") == ReceiptStatus.VALID
     assert receipt["body"]["head"]["commit"] == head
     assert receipt["body"]["base"]["commit"] == base
+
+
+def test_restoring_a_base_test_never_writes_through_a_symlink(buggy_project):
+    repo, base = buggy_project
+    (repo.path / "tests/test_calc.py").unlink()
+    (repo.path / "tests/test_calc.py").symlink_to("../calc.py")
+    repo.write("calc.py", "def add(a, b):\n    return a - b\n\ndef test_ok():\n    pass\n")
+    head = repo.commit("test replaced by a link to the code")
+
+    receipt = verify(repo.path, base, head, claim=SUCCESS)
+
+    clean = next(c for c in receipt["body"]["checks"] if c["name"] == "clean_rerun")
+    assert clean["outcome"] == "fail"
+    assert "assert -1 == 5" in clean["output"]
+
+
+def test_checks_never_see_the_reviewer_key(repo, monkeypatch):
+    names = "GOOGLE_API_KEY GEMINI_API_KEY".split()
+    probe = f"{sys.executable} probe.py"
+    repo.write("probe.py", f"import os, sys\nsys.exit(any(n in os.environ for n in {names}))\n")
+    repo.write("factory.toml", factory_toml(gates=f'probe = "{probe}"\n'))
+    repo.write("tests/test_ok.py", "def test_ok():\n    pass\n")
+    base = repo.commit()
+    repo.write("README.md", "doc")
+    head = repo.commit()
+    for name in names:
+        monkeypatch.setenv(name, "secret")
+
+    assert checks_by_name(verify(repo.path, base, head))["gate:probe"] == "pass"

@@ -6,8 +6,8 @@ Trois exécutions, chacune dans une copie neuve du commit livré :
   pour passer au vert se voit) ; les tests ajoutés par l'agent restent ;
 - `heldout` : des tests que l'agent n'a jamais vus, si on en fournit.
 
-Les commandes tournent sans les variables `FACTORY_*` : le code vérifié ne lit pas la clé
-qui signe son reçu.
+Les commandes tournent sans les variables `FACTORY_*` ni la clé du relecteur : le code
+vérifié ne lit pas la clé qui signe son reçu.
 """
 
 import os
@@ -19,18 +19,29 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from software_factory.config import Config, load_config_from_commit
+from software_factory.config import load_config_from_commit
 from software_factory.diff_rules import Level, find_issues
 from software_factory.receipt import seal
-from software_factory.snapshot import export_commit, tree_of_commit, tree_of_directory
+from software_factory.snapshot import (
+    export_commit,
+    restore_files,
+    tree_of_commit,
+    tree_of_directory,
+)
 
 SCHEMA = "software-factory/receipt/v1"
 OUTPUT_TAIL = 2000
 HELDOUT_TARGET = "tests/_heldout"
+REVIEWER_KEYS = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
 
 
-def _clean_environment() -> dict[str, str]:
-    return {name: value for name, value in os.environ.items() if not name.startswith("FACTORY_")}
+def clean_environment() -> dict[str, str]:
+    """L'environnement sans la clé de signature ni celle du relecteur."""
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith("FACTORY_") and name not in REVIEWER_KEYS
+    }
 
 
 def _run(name: str, command: str, cwd: Path, timeout: int) -> dict[str, Any]:
@@ -40,7 +51,7 @@ def _run(name: str, command: str, cwd: Path, timeout: int) -> dict[str, Any]:
             command,
             shell=True,
             cwd=cwd,
-            env=_clean_environment(),
+            env=clean_environment(),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -61,21 +72,6 @@ def _fresh_copy(repository: Path, commit: str) -> Iterator[Path]:
         copy = Path(directory) / "work"
         export_commit(repository, commit, copy)
         yield copy
-
-
-def _restore_base_tests(repository: Path, base: str, copy: Path, config: Config) -> list[str]:
-    restored = []
-    for path in sorted(tree_of_commit(repository, base)):
-        if not config.is_test_file(path):
-            continue
-        content = subprocess.run(
-            ["git", "show", f"{base}:{path}"], cwd=repository, check=True, capture_output=True
-        ).stdout
-        target = copy / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-        restored.append(path)
-    return restored
 
 
 def _verdict(checks: list[dict[str, Any]], issues: list) -> str:
@@ -112,14 +108,14 @@ def verify(
         checks.append(_run("as_submitted", config.test_command, copy, timeout))
 
     with _fresh_copy(repository, head) as copy:
-        restored = _restore_base_tests(repository, base, copy, config)
+        restored = restore_files(repository, base, copy, config.is_test_file)
         checks.append(_run("clean_rerun", config.test_command, copy, timeout))
 
     heldout_tree = None
     if heldout is not None:
         heldout_tree = tree_of_directory(heldout)
         with _fresh_copy(repository, head) as copy:
-            _restore_base_tests(repository, base, copy, config)
+            restore_files(repository, base, copy, config.is_test_file)
             shutil.copytree(heldout, copy / HELDOUT_TARGET, dirs_exist_ok=True)
             checks.append(_run("heldout", config.test_command, copy, timeout))
 

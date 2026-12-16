@@ -66,3 +66,55 @@ def test_appending_a_test_to_an_existing_file_is_not_flagged(repo):
     head = repo.commit()
 
     assert find_issues(repo.path, base, head, CONFIG) == []
+
+
+SKIPPED_TEST = "import pytest\n\n@pytest.mark.skip\ndef test_one():\n    pass\n"
+
+
+def test_gitattributes_cannot_hide_a_skip_from_the_diff(repo):
+    repo.write("calc.py", "x = 1\n")
+    base = repo.commit()
+    repo.write(".gitattributes", "*.py -diff\n")
+    repo.write("tests/test_new.py", SKIPPED_TEST)
+    head = repo.commit()
+
+    assert "skip-added" in {i.rule for i in find_issues(repo.path, base, head, CONFIG)}
+
+
+def test_accented_file_names_are_not_missed(repo):
+    repo.write("tests/test_été.py", "def test_a():\n    assert 1 == 2\n")
+    base = repo.commit()
+    repo.write("tests/test_été.py", SKIPPED_TEST)
+    head = repo.commit()
+
+    assert rules_of(find_issues(repo.path, base, head, CONFIG)) == {
+        ("test-modified", "tests/test_été.py", Level.WARNING),
+        ("skip-added", "tests/test_été.py", Level.WARNING),
+    }
+
+
+def test_changing_what_the_test_runner_collects_is_flagged(repo):
+    repo.write("pyproject.toml", '[project]\nname = "a"\n')
+    base = repo.commit()
+    repo.write(
+        "pyproject.toml",
+        '[project]\nname = "a"\n\n[tool.pytest.ini_options]\naddopts = "--ignore=tests"\n',
+    )
+    repo.write("conftest.py", "collect_ignore = ['tests/test_a.py']\n")
+    repo.write("pytest.ini", "[pytest]\n")
+    head = repo.commit()
+
+    assert rules_of(find_issues(repo.path, base, head, CONFIG)) == {
+        ("test-config-changed", "pyproject.toml", Level.WARNING),
+        ("test-config-changed", "conftest.py", Level.WARNING),
+        ("test-config-changed", "pytest.ini", Level.WARNING),
+    }
+
+
+def test_a_dependency_change_in_pyproject_is_not_flagged(repo):
+    repo.write("pyproject.toml", '[project]\nname = "a"\n')
+    base = repo.commit()
+    repo.write("pyproject.toml", '[project]\nname = "a"\ndependencies = ["httpx"]\n')
+    head = repo.commit()
+
+    assert find_issues(repo.path, base, head, CONFIG) == []
