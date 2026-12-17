@@ -135,3 +135,10 @@ def test_anything_missing_or_doubtful_calls_a_human(sealed, review, rule):
 
     assert result["human_required"] is True
     assert rule in {reason["rule"] for reason in result["reasons"]}
+
+
+def test_an_empty_delivery_needs_a_human(repo):
+    repo.write("calc.py", "x = 1\n")
+    commit = repo.commit()
+
+    assert rules(assess_change(repo.path, commit, commit, CONFIG)) == {"empty-change"}

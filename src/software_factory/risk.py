@@ -70,7 +70,11 @@ def assess_change(repository: Path, base: str, head: str, config: Config) -> dic
     reasons: list[dict[str, str]] = []
     total = 0
     code_changed = tests_added = False
-    for path, lines in changed_lines(repository, base, head).items():
+    files = changed_lines(repository, base, head)
+    if not files:
+        detail = "la livraison ne change aucun fichier"
+        reasons.append({"rule": "empty-change", "path": "", "detail": detail})
+    for path, lines in files.items():
         if sensitivity := _sensitivity(path, config):
             reasons.append({"rule": "sensitive-path", "path": path, "detail": sensitivity})
         if _matches(path, LOCK_FILES):

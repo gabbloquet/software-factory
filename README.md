@@ -60,6 +60,7 @@ Un humain n'est **pas requis** seulement si les trois sont vrais :
 | `sensitive-path` | CI et `factory.toml`, consignes d'agent, dépendances, infrastructure, base de données, accès et secrets, configuration git, et les chemins du produit |
 | `untested-change` | Du code change et aucune ligne de test n'est ajoutée |
 | `unreadable-change` | Un fichier binaire |
+| `empty-change` | Aucun fichier changé |
 
 Le risque est calculé par `verify` et scellé dans le reçu, avec les règles du commit de base : une livraison ne peut pas baisser son propre risque. Dans l'Action, la sortie `human-required` vaut `true` ou `false`. Elle ne fait pas échouer le check : un risque élevé n'est pas une erreur.
 
