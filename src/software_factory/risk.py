@@ -13,6 +13,7 @@ from typing import Any
 from software_factory.config import Config
 from software_factory.git import changed_lines
 
+MIN_MUTATION_SCORE = 0.6
 LOCK_FILES = (
     "**/*.lock",
     "**/package-lock.json",
@@ -56,13 +57,13 @@ SENSITIVE_PATHS = {
 DOCUMENTATION = ("**/*.md", "**/*.txt", "**/*.rst", "**/*.adoc", "docs/**")
 
 
-def _matches(path: str, patterns: tuple[str, ...]) -> bool:
+def matches(path: str, patterns: tuple[str, ...]) -> bool:
     return any(PurePosixPath(path).full_match(pattern) for pattern in patterns)
 
 
 def _sensitivity(path: str, config: Config) -> str | None:
     groups = SENSITIVE_PATHS | {"règle du produit": config.human_paths}
-    return next((name for name, patterns in groups.items() if _matches(path, patterns)), None)
+    return next((name for name, patterns in groups.items() if matches(path, patterns)), None)
 
 
 def assess_change(repository: Path, base: str, head: str, config: Config) -> dict[str, Any]:
@@ -77,7 +78,7 @@ def assess_change(repository: Path, base: str, head: str, config: Config) -> dic
     for path, lines in files.items():
         if sensitivity := _sensitivity(path, config):
             reasons.append({"rule": "sensitive-path", "path": path, "detail": sensitivity})
-        if _matches(path, LOCK_FILES):
+        if matches(path, LOCK_FILES):
             continue
         if lines is None:
             detail = "fichier binaire : le diff ne se lit pas"
@@ -87,7 +88,7 @@ def assess_change(repository: Path, base: str, head: str, config: Config) -> dic
         total += added + deleted
         if config.is_test_file(path):
             tests_added = tests_added or added > 0
-        elif not _matches(path, DOCUMENTATION):
+        elif not matches(path, DOCUMENTATION):
             code_changed = True
     if total > config.max_changed_lines:
         detail = f"{total} lignes changées, limite {config.max_changed_lines}"
@@ -96,6 +97,22 @@ def assess_change(repository: Path, base: str, head: str, config: Config) -> dic
         detail = "du code change, aucune ligne de test n'est ajoutée"
         reasons.append({"rule": "untested-change", "path": "", "detail": detail})
     return {"level": "high" if reasons else "low", "changed_lines": total, "reasons": reasons}
+
+
+def judge_mutation(risk: dict[str, Any], mutation: dict[str, Any]) -> dict[str, Any]:
+    """Ajoute au risque ce que la mutation dit des tests."""
+    reasons = list(risk["reasons"])
+    if mutation["status"] == "not-measurable":
+        detail = "les tests échouent avant même qu'on casse le code"
+        reasons.append({"rule": "mutation-not-measurable", "path": "", "detail": detail})
+    if mutation.get("undo_caught") is False:
+        detail = "les tests passent aussi quand on défait tout le changement"
+        reasons.append({"rule": "change-not-tested", "path": "", "detail": detail})
+    total, killed = mutation.get("total", 0), mutation.get("killed", 0)
+    if total and killed / total < MIN_MUTATION_SCORE:
+        detail = f"{total - killed} mutants sur {total} survivent aux tests"
+        reasons.append({"rule": "weak-tests", "path": "", "detail": detail})
+    return risk | {"level": "high" if reasons else "low", "reasons": reasons}
 
 
 def triage(receipt: dict[str, Any], review: dict[str, Any] | None) -> dict[str, Any]:

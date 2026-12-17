@@ -17,11 +17,25 @@ from typing import Any
 
 from software_factory.author import Author
 from software_factory.config import Config, load_config_from_commit
+from software_factory.execution import clean_environment
 from software_factory.git import diff, git_text
 from software_factory.review import Reviewer, review_delivery
 from software_factory.risk import triage
 from software_factory.snapshot import SnapshotError, export_commit
-from software_factory.verify import clean_environment, verify
+from software_factory.verify import verify
+
+# Traces laissées par les outils : jamais livrées, sauf si le dépôt les suit déjà.
+GENERATED = (
+    "__pycache__/",
+    "*.pyc",
+    ".pytest_cache/",
+    ".ruff_cache/",
+    ".mypy_cache/",
+    ".venv/",
+    "node_modules/",
+    ".coverage",
+    ".DS_Store",
+)
 
 TASK_PROMPT = """Complete the task below in the current directory.
 
@@ -80,8 +94,10 @@ def _record(repository: Path, workspace: Path, parent: str, message: str) -> str
                 text=True,
             ).stdout.strip()
 
+        excluded = Path(directory) / "excluded"
+        excluded.write_text("\n".join(GENERATED) + "\n")
         git("read-tree", parent)
-        git("add", "--all", ".")
+        git("-c", f"core.excludesFile={excluded}", "add", "--all", ".")
         return git("commit-tree", git("write-tree"), "-p", parent, "-m", message)
 
 
@@ -134,6 +150,7 @@ def run_loop(
     max_turns: int = 3,
     reviewer: Reviewer | None = None,
     heldout: Path | None = None,
+    mutants: int = 0,
     branch: str | None = None,
     out: Path | None = None,
 ) -> dict[str, Any]:
@@ -181,7 +198,14 @@ def run_loop(
                 break
 
             try:
-                receipt = verify(repository, base, head, claim=report.claim, heldout=heldout)
+                receipt = verify(
+                    repository,
+                    base,
+                    head,
+                    claim=report.claim,
+                    heldout=heldout,
+                    mutants=mutants,
+                )
             except SnapshotError as error:
                 turn |= {"verdict": "FAILED", "claim_check": "REFUTED", "error": str(error)}
                 feedback = f"- The result cannot be copied: {error}"

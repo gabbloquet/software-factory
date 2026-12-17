@@ -259,3 +259,32 @@ def test_a_delivery_says_whether_a_human_is_needed(project):
     assert human_required(tested, reviewer=ScriptedReviewer([])) is False
     assert human_required(tested) is True
     assert human_required({"calc.py": FIXED}, reviewer=ScriptedReviewer([])) is True
+
+
+def test_generated_files_are_never_part_of_the_delivery(project):
+    repo, base = project
+
+    class RunsItsTests(ScriptedAuthor):
+        def __call__(self, prompt, workspace):
+            for name in ("__pycache__/calc.cpython-313.pyc", ".pytest_cache/v", ".DS_Store"):
+                (workspace / name).parent.mkdir(exist_ok=True)
+                (workspace / name).write_bytes(b"\0")
+            return super().__call__(prompt, workspace)
+
+    author = RunsItsTests(({"calc.py": FIXED}, DONE))
+
+    run_loop(repo.path, base, "Fix add", author, branch="factory/clean")
+
+    assert repo.git("diff", "--name-only", base, "factory/clean") == "calc.py"
+
+
+def test_a_generated_looking_file_already_tracked_is_still_updated(project):
+    repo, _ = project
+    repo.write("vendor/node_modules/lib.js", "old\n")
+    repo.git("add", "-f", "vendor")
+    base = repo.commit("vendored on purpose")
+    author = ScriptedAuthor(({"calc.py": FIXED, "vendor/node_modules/lib.js": "new\n"}, DONE))
+
+    run_loop(repo.path, base, "Fix add", author, branch="factory/vendor")
+
+    assert repo.git("show", "factory/vendor:vendor/node_modules/lib.js") == "new"

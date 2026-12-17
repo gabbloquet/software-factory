@@ -33,6 +33,11 @@ inputs:
     required: false
     default: ""
 
+  mutants:
+    description: "Tester les tests : nombre maximal de mutants (chacun relance les tests) ; 0 = non"
+    required: false
+    default: "0"
+
 outputs:
   verdict:
     description: "VERIFIED, FAILED ou UNCONFIRMED"
@@ -64,10 +69,11 @@ runs:
         HEAD: ${{ inputs.head }}
         CLAIM: ${{ inputs.claim }}
         HELDOUT: ${{ inputs.heldout }}
+        MUTANTS: ${{ inputs.mutants }}
       run: |
         mkdir -p "$RUNNER_TEMP/factory"
         if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git rev-parse "$HEAD~1"); fi
-        args=(--base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/factory/receipt.json")
+        args=(--base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/factory/receipt.json" --mutants "$MUTANTS")
         if [[ -n "$CLAIM" && -f "$CLAIM" ]]; then args+=(--claim "$CLAIM"); fi
         if [[ -n "$HELDOUT" ]]; then args+=(--heldout "$HELDOUT"); fi
         set +e

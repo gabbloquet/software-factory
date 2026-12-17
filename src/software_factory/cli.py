@@ -24,6 +24,7 @@ from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt,
 from software_factory.snapshot import tree_of_commit
 from software_factory.verify import verify
 
+MUTANTS_HELP = "teste les tests : nombre maximal de mutants, un passage des tests chacun"
 VERIFY_EXIT = {"VERIFIED": 0, "FAILED": 1, "UNCONFIRMED": 2}
 REVIEW_EXIT = {"APPROVED": 0, "CHANGES_REQUESTED": 1, "SKIPPED": 2}
 LOOP_EXIT = {"DELIVERED": 0, "AUTHOR_ERROR": 2, "REVIEW_ERROR": 2}
@@ -45,6 +46,19 @@ def _commit(repository: Path, ref: str) -> str:
     ).stdout.strip()
 
 
+def _print_mutation(result: dict[str, Any]) -> None:
+    if result["status"] != "measured":
+        print(f"mutation: {result['status']}")
+        return
+    undo = {True: "repéré", False: "PAS repéré", None: "sans objet"}[result["undo_caught"]]
+    print(
+        f"mutation: {result['killed']}/{result['total']} mutants repérés "
+        f"({result['candidates']} possibles)  changement défait: {undo}"
+    )
+    for survivor in result["survivors"]:
+        print(f"  survit  {survivor['path']}:{survivor['line']}  {survivor['change']}")
+
+
 def _verify(args: argparse.Namespace) -> int:
     repository = Path(args.repo).resolve()
     claim = json.loads(Path(args.claim).read_text()) if args.claim else None
@@ -55,6 +69,7 @@ def _verify(args: argparse.Namespace) -> int:
         claim=claim,
         heldout=Path(args.heldout).resolve() if args.heldout else None,
         key=_key(),
+        mutants=args.mutants,
     )
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -64,6 +79,8 @@ def _verify(args: argparse.Namespace) -> int:
         print(f"{check['outcome']:>5}  {check['name']}")
     for issue in body["issues"]:
         print(f"{issue['level']:>7}  {issue['rule']}  {issue['path']}")
+    if body["mutation"]:
+        _print_mutation(body["mutation"])
     print(f"verdict: {body['verdict']}  claim: {body['claim_check']}  receipt: {out}")
     return VERIFY_EXIT[body["verdict"]]
 
@@ -179,6 +196,7 @@ def _loop(args: argparse.Namespace) -> int:
         max_turns=args.max_turns,
         reviewer=GeminiReviewer(args.review_model) if args.review else None,
         heldout=Path(args.heldout).resolve() if args.heldout else None,
+        mutants=args.mutants,
         branch=args.branch or f"factory/{run}",
         out=out,
     )
@@ -208,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--head", default="HEAD")
     run.add_argument("--claim", help="proof.json écrit par l'agent")
     run.add_argument("--heldout", help="répertoire de tests que l'agent n'a jamais vus")
+    run.add_argument("--mutants", type=int, default=0, help=MUTANTS_HELP)
     run.add_argument("--out", default=".factory/receipt.json")
     run.set_defaults(handler=_verify)
 
@@ -251,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     loop.add_argument("--review", action="store_true", help="revue Gemini après un VERIFIED")
     loop.add_argument("--review-model", default="gemini-3.8-flash")
     loop.add_argument("--heldout", help="tests cachés : l'auteur sait seulement s'ils échouent")
+    loop.add_argument("--mutants", type=int, default=0, help=MUTANTS_HELP)
     loop.add_argument("--branch", help="branche locale du résultat (défaut : factory/<date>)")
     loop.add_argument("--out", help="reçus et loop.json (défaut : .factory/loop-<date>)")
     loop.set_defaults(handler=_loop)

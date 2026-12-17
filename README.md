@@ -61,8 +61,25 @@ Un humain n'est **pas requis** seulement si les trois sont vrais :
 | `untested-change` | Du code change et aucune ligne de test n'est ajoutée |
 | `unreadable-change` | Un fichier binaire |
 | `empty-change` | Aucun fichier changé |
+| `change-not-tested`, `weak-tests`, `mutation-not-measurable` | Avec `--mutants` : voir la section suivante |
 
 Le risque est calculé par `verify` et scellé dans le reçu, avec les règles du commit de base : une livraison ne peut pas baisser son propre risque. Dans l'Action, la sortie `human-required` vaut `true` ou `false`. Elle ne fait pas échouer le check : un risque élevé n'est pas une erreur.
+
+## Tester les tests : `--mutants`
+
+Un test incapable d'échouer ne protège rien. `verify --mutants 10` casse ce que la livraison a changé et regarde si un test échoue :
+
+- **défaire tout le changement**, dans tous les langages : si les tests passent encore, ils ne testent pas ce changement ;
+- **casser une décision à la fois** sur les lignes changées, en Python : `==` en `!=`, `+` en `-`, `and` en `or`, une constante, un `return`.
+
+```
+mutation: 11/12 mutants repérés (13 possibles)  changement défait: repéré
+  survit  duration.py:3  `1` → `2`
+```
+
+- Chaque mutant relance la commande de test : 10 mutants sur une suite de 50 s prennent près de 10 minutes. D'où un réglage éteint par défaut et un nombre plafonné, réparti sur tout le changement.
+- Le verdict ne change pas : certains mutants ne changent rien au comportement, et leur survie n'est pas un défaut. Un score sous 60 %, ou un changement défait que rien ne repère, demande un humain.
+- La mutation ne tourne que sur une livraison `VERIFIED`. Le détail est scellé dans le reçu.
 
 ## La boucle : `factory loop`
 
@@ -110,6 +127,7 @@ jobs:
           hmac-key: ${{ secrets.FACTORY_HMAC_KEY }}
           google-api-key: ${{ secrets.GOOGLE_API_KEY }}   # facultatif : sans elle, pas de revue
           claim: proof.json                               # facultatif : la déclaration de l'agent
+          mutants: "10"                                   # facultatif : tester les tests
 ```
 
 Rendre le check `factory` obligatoire dans la protection de branche : `/ship` de Claude Code boucle alors dessus jusqu'au vert. Le reçu, la sortie des contrôles et la revue sont gardés en artefact `factory-receipt`.
@@ -146,7 +164,8 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 - Modèle de menace : la clé protège contre un agent qui fabrique ou retouche sa preuve. En CI, `verify` tourne sans la clé et `seal` signe dans une étape séparée ; un code délibérément malveillant qui laisserait un processus en arrière-plan sur le runner sort de ce cadre (il faut un sandbox).
 - Dans ce dépôt, une PR peut modifier l'Action qui la juge (`uses: ./`) ; les autres projets épinglent une version taguée.
 - Un code livré qui termine le processus de test avec succès (`os._exit(0)` à l'import) passe pour vert : seul le code de sortie est lu. C'est à la revue de le voir.
-- `untested-change` voit qu'un test est ajouté, pas qu'il est bon : un test incapable d'échouer passe. C'est à la revue de le voir.
+- `untested-change` voit qu'un test est ajouté, pas qu'il est bon : c'est le rôle de `--mutants`, ou de la revue.
+- Le seuil de 60 % de mutants repérés est un choix de départ, pas une mesure.
 - Une tâche qui demande de changer un test existant échoue au rejeu : elle revient à un humain.
 - Dans la boucle, l'auteur peut écrire du code que ses tests exécutent, avec tes droits sur la machine : en conteneur pour une tâche non fiable.
 - Règles du diff pensées pour Python et JavaScript ; d'autres langages demandent leurs motifs.
@@ -157,6 +176,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Versions
 
+- **Non publié** : `--mutants` ; un délai dépassé arrête aussi les processus enfants ; `factory loop` ne commite plus les fichiers générés (`__pycache__`, `node_modules`…).
 - **v0.3.0** : `factory triage`, et la sortie `human-required` de l'Action.
 - **v0.2.0** : `factory loop` ; contournements de la v0.1.0 fermés.
 - **v0.1.0** : à ne plus utiliser pour juger un agent. Un `.gitattributes` livré avec `export-ignore` y cache un fichier à la fois à la copie vérifiée et au reçu, et `-diff` vide le diff vu par les règles et par la revue.

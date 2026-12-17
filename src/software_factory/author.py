@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from software_factory.verify import clean_environment
+from software_factory.execution import clean_environment
 
 CLAIM_SCHEMA: dict[str, Any] = {
     "type": "object",

@@ -218,3 +218,24 @@ def test_triage_exits_by_whether_a_human_is_needed(repo, tmp_path, capsys):
     receipt["body"]["verdict"] = "FAILED"
     receipt_path.write_text(json.dumps(receipt))
     assert main([*command, "--review", str(review_path)]) == 3
+
+
+def test_verify_prints_what_the_mutants_say_about_the_tests(repo, tmp_path, capsys):
+    project(repo)
+    repo.write(
+        "calc.py", "def add(a, b):\n    return a + b\n\n\ndef unused(a):\n    return a * 2\n"
+    )
+    repo.commit("fix")
+    command = ["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--mutants", "9"]
+    command += ["--out", str(tmp_path / "receipt.json")]
+
+    assert main(command) == 0
+    printed = capsys.readouterr().out
+    assert "2/5 mutants repérés" in printed
+    assert "changement défait: repéré" in printed
+    assert "survit  calc.py:6  `*` → `//`" in printed
+
+    repo.write("notes.md", "doc\n")
+    repo.commit("doc")
+    assert main(command) == 0
+    assert "mutation: nothing-to-break" in capsys.readouterr().out
