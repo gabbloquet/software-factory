@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0    # la base doit être présente
-      - uses: gabbloquet/software-factory@v0.2.0
+      - uses: gabbloquet/software-factory@v0.3.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
@@ -117,7 +117,7 @@ Rendre le check `factory` obligatoire dans la protection de branche : `/ship` de
 En local, sans rien installer :
 
 ```bash
-uvx --from git+https://github.com/gabbloquet/software-factory@v0.2.0 factory verify --base origin/main
+uvx --from git+https://github.com/gabbloquet/software-factory@v0.3.0 factory verify --base origin/main
 ```
 
 ## Config par produit : `factory.toml`
@@ -157,7 +157,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Versions
 
-- **Non publié** : `factory triage`, et la sortie `human-required` de l'Action.
+- **v0.3.0** : `factory triage`, et la sortie `human-required` de l'Action.
 - **v0.2.0** : `factory loop` ; contournements de la v0.1.0 fermés.
 - **v0.1.0** : à ne plus utiliser pour juger un agent. Un `.gitattributes` livré avec `export-ignore` y cache un fichier à la fois à la copie vérifiée et au reçu, et `-diff` vide le diff vu par les règles et par la revue.
 
