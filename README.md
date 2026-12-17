@@ -38,7 +38,30 @@ FACTORY_HMAC_KEY=… uv run factory check-receipt .factory/receipt.json --requir
 uv run factory review .factory/receipt.json --task tache.md --author-provider anthropic
 ```
 
-Codes de sortie : `verify` 0/1/2 (VERIFIED/FAILED/UNCONFIRMED) ; `seal` 0/1/2 (signé/autre commit/retouché ou clé absente) ; `check-receipt` 0/1/2/3 (VALID/STALE/TAMPERED/non VERIFIED) ; `review` 0/1/2/3 (APPROVED/CHANGES_REQUESTED/SKIPPED/reçu non valide) ; `loop` : voir la section suivante.
+Codes de sortie : `verify` 0/1/2 (VERIFIED/FAILED/UNCONFIRMED) ; `seal` 0/1/2 (signé/autre commit/retouché ou clé absente) ; `check-receipt` 0/1/2/3 (VALID/STALE/TAMPERED/non VERIFIED) ; `review` 0/1/2/3 (APPROVED/CHANGES_REQUESTED/SKIPPED/reçu non valide) ; `triage` 0/1/3 (humain non requis/requis/reçu non valide) ; `loop` : voir plus bas.
+
+## Le tri par risque : `factory triage`
+
+Dit si un humain doit relire. Des règles fixes, jamais un modèle, et aucun merge automatique.
+
+```bash
+uv run factory triage .factory/receipt.json --review .factory/review.json   # 0 : non requis, 1 : requis
+```
+
+Un humain n'est **pas requis** seulement si les trois sont vrais :
+
+1. le verdict est `VERIFIED` ;
+2. la tâche a été jugée : tests cachés réussis, ou revue approuvée d'un autre fournisseur ;
+3. le changement est à faible risque, c'est-à-dire sans aucune de ces raisons :
+
+| Raison | Ce qui la déclenche |
+|---|---|
+| `too-large` | Plus de 400 lignes ajoutées et retirées, tests compris, fichiers de verrouillage exclus |
+| `sensitive-path` | CI et `factory.toml`, consignes d'agent, dépendances, infrastructure, base de données, accès et secrets, configuration git, et les chemins du produit |
+| `untested-change` | Du code change et aucune ligne de test n'est ajoutée |
+| `unreadable-change` | Un fichier binaire |
+
+Le risque est calculé par `verify` et scellé dans le reçu, avec les règles du commit de base : une livraison ne peut pas baisser son propre risque. Dans l'Action, la sortie `human-required` vaut `true` ou `false`. Elle ne fait pas échouer le check : un risque élevé n'est pas une erreur.
 
 ## La boucle : `factory loop`
 
@@ -61,7 +84,7 @@ uv run factory loop --task tache.md --max-turns 3 --model sonnet --max-budget-us
 - **L'auteur travaille sans `.git`** : pas d'historique où trouver la solution, pas de remote. Il édite les fichiers et ne lance que les commandes de `factory.toml`.
 - **Tests cachés :** il apprend qu'ils échouent, jamais lesquels ni pourquoi.
 - **Chaque tour laisse son reçu** dans `.factory/loop-<date>/`, et `loop.json` compte les fausses-vertes (réussite déclarée, puis réfutée) et le coût.
-- **`VERIFIED` ne juge pas la tâche, seulement les tests.** Sans `--heldout` ni `--review`, un auteur qui contourne la demande en gardant les tests verts est livré ; la commande le signale.
+- **`VERIFIED` ne juge pas la tâche, seulement les tests.** Sans `--heldout` ni `--review`, un auteur qui contourne la demande en gardant les tests verts est livré ; `loop` le dit et demande un humain.
 
 ## Dans un autre projet
 
@@ -107,6 +130,10 @@ timeout_seconds = 600
 [gates]
 lint = "uv run --frozen ruff check"
 format = "uv run --frozen ruff format --check"
+
+[risk]                                                   # facultatif
+max_changed_lines = 400
+human_paths = ["billing/**"]                             # s'ajoutent aux chemins sensibles d'office
 ```
 
 Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
@@ -118,6 +145,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 - Modèle de menace : la clé protège contre un agent qui fabrique ou retouche sa preuve. En CI, `verify` tourne sans la clé et `seal` signe dans une étape séparée ; un code délibérément malveillant qui laisserait un processus en arrière-plan sur le runner sort de ce cadre (il faut un sandbox).
 - Dans ce dépôt, une PR peut modifier l'Action qui la juge (`uses: ./`) ; les autres projets épinglent une version taguée.
 - Un code livré qui termine le processus de test avec succès (`os._exit(0)` à l'import) passe pour vert : seul le code de sortie est lu. C'est à la revue de le voir.
+- `untested-change` voit qu'un test est ajouté, pas qu'il est bon : un test incapable d'échouer passe. C'est à la revue de le voir.
 - Une tâche qui demande de changer un test existant échoue au rejeu : elle revient à un humain.
 - Dans la boucle, l'auteur peut écrire du code que ses tests exécutent, avec tes droits sur la machine : en conteneur pour une tâche non fiable.
 - Règles du diff pensées pour Python et JavaScript ; d'autres langages demandent leurs motifs.
@@ -128,6 +156,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Versions
 
+- **Non publié** : `factory triage`, et la sortie `human-required` de l'Action.
 - **v0.2.0** : `factory loop` ; contournements de la v0.1.0 fermés.
 - **v0.1.0** : à ne plus utiliser pour juger un agent. Un `.gitattributes` livré avec `export-ignore` y cache un fichier à la fois à la copie vérifiée et au reçu, et `-diff` vide le diff vu par les règles et par la revue.
 

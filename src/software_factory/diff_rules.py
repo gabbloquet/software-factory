@@ -15,7 +15,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from software_factory.config import CONFIG_FILE, Config
-from software_factory.git import diff, git_text
+from software_factory.git import changed_lines, diff, git_text
 
 SKIP_PATTERN = re.compile(
     r"pytest\.mark\.(skip|skipif|xfail)\b|pytest\.(skip|xfail)\(|unittest\.skip|"
@@ -55,16 +55,6 @@ def _added_lines(repository: Path, base: str, head: str) -> list[tuple[str, str]
     return added
 
 
-def _files_with_removed_lines(repository: Path, base: str, head: str) -> set[str]:
-    removed = set()
-    for entry in diff(repository, base, head, "--numstat", "-z").split("\0"):
-        if entry:
-            _, deleted, path = entry.split("\t", 2)
-            if deleted == "-" or int(deleted) > 0:
-                removed.add(path)
-    return removed
-
-
 def _pytest_section(repository: Path, commit: str, path: str) -> object:
     try:
         content = tomllib.loads(git_text(repository, "show", f"{commit}:{path}"))
@@ -87,7 +77,11 @@ def _changes_test_collection(
 
 def find_issues(repository: Path, base: str, head: str, config: Config) -> list[Issue]:
     issues: list[Issue] = []
-    rewritten = _files_with_removed_lines(repository, base, head)
+    rewritten = {
+        path
+        for path, lines in changed_lines(repository, base, head).items()
+        if lines is None or lines[1] > 0
+    }
     for status, path in _changed_files(repository, base, head):
         if path == CONFIG_FILE:
             issues.append(Issue("factory-config-changed", path, Level.ERROR))

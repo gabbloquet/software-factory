@@ -246,3 +246,16 @@ def test_the_result_says_who_judged_the_task_itself(project, tmp_path):
     assert judges() == []
     assert judges(heldout=tmp_path / "heldout") == ["heldout"]
     assert judges(reviewer=ScriptedReviewer([])) == ["review"]
+
+
+def test_a_delivery_says_whether_a_human_is_needed(project):
+    repo, base = project
+    tested = {"calc.py": FIXED, "tests/test_more.py": TEST_ADD.replace("2, 3) == 5", "1, 1) == 2")}
+
+    def human_required(files, **options):
+        author = ScriptedAuthor((files, DONE))
+        return run_loop(repo.path, base, "Fix add", author, **options)["triage"]["human_required"]
+
+    assert human_required(tested, reviewer=ScriptedReviewer([])) is False
+    assert human_required(tested) is True
+    assert human_required({"calc.py": FIXED}, reviewer=ScriptedReviewer([])) is True

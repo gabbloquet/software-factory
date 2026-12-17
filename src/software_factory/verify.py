@@ -22,6 +22,7 @@ from typing import Any
 from software_factory.config import load_config_from_commit
 from software_factory.diff_rules import Level, find_issues
 from software_factory.receipt import seal
+from software_factory.risk import assess_change
 from software_factory.snapshot import (
     export_commit,
     restore_files,
@@ -133,6 +134,7 @@ def verify(
             {"rule": i.rule, "path": i.path, "level": i.level.value, "detail": i.detail}
             for i in issues
         ],
+        "risk": assess_change(repository, base, head, config),
         "claim": claim,
         "verdict": verdict,
         "claim_check": _claim_check(claim, verdict),

@@ -40,6 +40,9 @@ outputs:
   decision:
     description: "APPROVED, CHANGES_REQUESTED, SKIPPED, ou vide sans revue"
     value: ${{ steps.review.outputs.decision }}
+  human-required:
+    description: "true si un humain doit relire (règles fixes) ; false seulement si vérifié, à faible risque et jugé"
+    value: ${{ steps.triage.outputs.human-required }}
 
 runs:
   using: composite
@@ -97,6 +100,26 @@ runs:
         decision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decision"])' "$RUNNER_TEMP/factory/review.json")
         echo "decision=$decision" >> "$GITHUB_OUTPUT"
 
+    - name: Tri par risque
+      id: triage
+      shell: bash
+      env:
+        FACTORY_HMAC_KEY: ${{ inputs.hmac-key }}
+        HEAD: ${{ inputs.head }}
+      run: |
+        dir="$RUNNER_TEMP/factory"
+        args=("$dir/receipt.json" --head "$HEAD" --out "$dir/triage.json")
+        if [[ -f "$dir/review.json" ]]; then args+=(--review "$dir/review.json"); fi
+        set +e
+        "$FACTORY" triage "${args[@]}" | tee "$dir/triage.txt"
+        code=${PIPESTATUS[0]}
+        set -e
+        case "$code" in
+          0) echo "human-required=false" >> "$GITHUB_OUTPUT" ;;
+          1) echo "human-required=true" >> "$GITHUB_OUTPUT" ;;
+          *) exit "$code" ;;
+        esac
+
     - name: Garder le reçu
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -110,6 +133,7 @@ runs:
       env:
         VERDICT: ${{ steps.verify.outputs.verdict }}
         DECISION: ${{ steps.review.outputs.decision }}
+        HUMAN: ${{ steps.triage.outputs.human-required }}
       run: |
         {
           echo "## software-factory"
@@ -119,8 +143,12 @@ runs:
           echo '```'
           cat "$RUNNER_TEMP/factory/verify.txt"
           [[ -f "$RUNNER_TEMP/factory/review.txt" ]] && cat "$RUNNER_TEMP/factory/review.txt"
+          cat "$RUNNER_TEMP/factory/triage.txt"
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$HUMAN" == "true" ]]; then
+          echo "::notice::Un humain doit relire cette livraison (raisons dans le résumé du run)"
+        fi
         if [[ "$VERDICT" != "VERIFIED" ]]; then
           echo "::error::Verdict $VERDICT : la livraison n'est pas vérifiée"
           exit 1

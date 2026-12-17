@@ -1,9 +1,10 @@
-"""`factory verify`, `seal`, `check-receipt`, `review` et `loop`.
+"""`factory verify`, `seal`, `check-receipt`, `review`, `triage` et `loop`.
 
 Codes de sortie de `verify` : 0 VERIFIED, 1 FAILED, 2 UNCONFIRMED.
 Codes de sortie de `check-receipt` : 0 VALID, 1 STALE, 2 TAMPERED, 3 intact mais non VERIFIED.
 Codes de sortie de `seal` : 0 signé, 1 reçu d'un autre commit, 2 reçu retouché ou clé absente.
 Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide.
+Codes de sortie de `triage` : 0 humain non requis, 1 humain requis, 3 reçu non valide.
 Codes de sortie de `loop` : 0 DELIVERED, 1 arrêt sans livraison, 2 panne de l'auteur ou de la revue.
 La clé de signature vient de `FACTORY_HMAC_KEY` (secret de CI, jamais lisible par l'agent).
 """
@@ -15,6 +16,7 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from software_factory.config import load_config_from_commit
 from software_factory.git import diff
@@ -129,6 +131,32 @@ def _review(args: argparse.Namespace) -> int:
     return REVIEW_EXIT[result["decision"]]
 
 
+def _print_triage(result: dict[str, Any]) -> None:
+    print("humain : " + ("requis" if result["human_required"] else "non requis"))
+    for reason in result["reasons"]:
+        path = f"  {reason['path']}" if reason["path"] else ""
+        print(f"  {reason['rule']}{path}  {reason['detail']}")
+
+
+def _triage(args: argparse.Namespace) -> int:
+    from software_factory.risk import triage
+
+    repository = Path(args.repo).resolve()
+    receipt = json.loads(Path(args.receipt).read_text())
+    tree = tree_of_commit(repository, _commit(repository, args.head))
+    status = check_receipt(receipt, tree, _key())
+    if status is not ReceiptStatus.VALID:
+        print(f"reçu {status.value} : pas de tri")
+        return 3
+    result = triage(receipt, json.loads(Path(args.review).read_text()) if args.review else None)
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    _print_triage(result)
+    return int(result["human_required"])
+
+
 def _loop(args: argparse.Namespace) -> int:
     from software_factory import author
     from software_factory.loop import run_loop
@@ -165,11 +193,8 @@ def _loop(args: argparse.Namespace) -> int:
         f"statut: {result['status']}  fausses-vertes: {result['false_greens']}  "
         f"coût: {result['cost_usd']:.4f} $  branche: {result['branch']}  détail: {out}"
     )
-    if result["status"] == "DELIVERED" and not result["task_judges"]:
-        print(
-            "attention : ni tests cachés ni revue. Les tests passent, mais personne n'a jugé "
-            "si la tâche est faite."
-        )
+    if result["status"] == "DELIVERED":
+        _print_triage(result["triage"])
     return LOOP_EXIT.get(result["status"], 1)
 
 
@@ -207,6 +232,14 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--model", default="gemini-3.8-flash")
     review.add_argument("--out", default=".factory/review.json")
     review.set_defaults(handler=_review)
+
+    sort = commands.add_parser("triage", help="dit si un humain doit relire (règles fixes)")
+    sort.add_argument("receipt")
+    sort.add_argument("--repo", default=".")
+    sort.add_argument("--head", default="HEAD")
+    sort.add_argument("--review", help="review.json écrit par factory review")
+    sort.add_argument("--out", help="écrit aussi le résultat en JSON")
+    sort.set_defaults(handler=_triage)
 
     loop = commands.add_parser("loop", help="écrit, vérifie et corrige jusqu'au vert (claude -p)")
     loop.add_argument("--task", required=True, help="fichier décrivant la tâche")

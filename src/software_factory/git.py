@@ -25,6 +25,16 @@ def git_text(repository: Path, *args: str) -> str:
     return git_bytes(repository, *args).decode(errors="replace")
 
 
+def changed_lines(repository: Path, base: str, head: str) -> dict[str, tuple[int, int] | None]:
+    """Lignes ajoutées et retirées par fichier ; None quand git n'y voit pas du texte."""
+    lines: dict[str, tuple[int, int] | None] = {}
+    for entry in diff(repository, base, head, "--numstat", "-z").split("\0"):
+        if entry:
+            added, deleted, path = entry.split("\t", 2)
+            lines[path] = None if added == "-" else (int(added), int(deleted))
+    return lines
+
+
 def diff(repository: Path, base: str, head: str, *options: str) -> str:
     return git_text(
         repository,

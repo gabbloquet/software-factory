@@ -19,6 +19,7 @@ from software_factory.author import Author
 from software_factory.config import Config, load_config_from_commit
 from software_factory.git import diff, git_text
 from software_factory.review import Reviewer, review_delivery
+from software_factory.risk import triage
 from software_factory.snapshot import SnapshotError, export_commit
 from software_factory.verify import clean_environment, verify
 
@@ -141,6 +142,7 @@ def run_loop(
     status = "EXHAUSTED"
     head = base
     feedback: str | None = None
+    human = {"human_required": True, "reasons": []}
 
     with tempfile.TemporaryDirectory(prefix="factory-author-") as directory:
         workspace = Path(directory) / "work"
@@ -193,6 +195,7 @@ def run_loop(
                 feedback = _verification_feedback(body)
                 continue
 
+            review = None
             if reviewer is not None:
                 try:
                     review = review_delivery(
@@ -213,6 +216,7 @@ def run_loop(
                     feedback = _review_feedback(review)
                     continue
             status = "DELIVERED"
+            human = triage(receipt, review)
             break
 
     if branch is not None and head != base:
@@ -227,6 +231,7 @@ def run_loop(
         "task_judges": [
             name for name, judge in (("heldout", heldout), ("review", reviewer)) if judge
         ],
+        "triage": human,
         "false_greens": sum(turn["claim_check"] == "REFUTED" for turn in turns),
         "cost_usd": round(sum(turn["cost_usd"] for turn in turns), 6),
         "turns": turns,

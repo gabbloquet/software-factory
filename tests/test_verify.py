@@ -187,3 +187,28 @@ def test_checks_never_see_the_reviewer_key(repo, monkeypatch):
         monkeypatch.setenv(name, "secret")
 
     assert checks_by_name(verify(repo.path, base, head))["gate:probe"] == "pass"
+
+
+def test_the_receipt_carries_the_risk_of_the_change(buggy_project):
+    repo, base = buggy_project
+    repo.write("calc.py", FIXED)
+    head = repo.commit("fix without a new test")
+
+    body = verify(repo.path, base, head)["body"]
+
+    assert body["verdict"] == "VERIFIED"
+    assert body["risk"]["level"] == "high"
+    assert [reason["rule"] for reason in body["risk"]["reasons"]] == ["untested-change"]
+
+
+def test_the_delivery_cannot_lower_its_own_risk(repo):
+    repo.write("factory.toml", factory_toml() + "\n[risk]\nmax_changed_lines = 1\n")
+    repo.write("tests/test_ok.py", "def test_ok():\n    pass\n")
+    base = repo.commit()
+    repo.write("factory.toml", factory_toml() + "\n[risk]\nmax_changed_lines = 9999\n")
+    repo.write("notes.md", "a\nb\nc\n")
+    head = repo.commit()
+
+    body = verify(repo.path, base, head)["body"]
+
+    assert "too-large" in [reason["rule"] for reason in body["risk"]["reasons"]]

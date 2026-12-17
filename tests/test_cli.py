@@ -191,3 +191,30 @@ def test_loop_exits_by_status_and_leaves_a_branch(repo, tmp_path, monkeypatch, c
     assert "DELIVERED" in capsys.readouterr().out
     assert "done" in repo.git("show", "factory/ok:calc.py")
     assert main([*arguments, "--branch", "factory/ko", "--out", str(tmp_path / "b")]) == 1
+
+
+def test_triage_exits_by_whether_a_human_is_needed(repo, tmp_path, capsys):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.write(
+        "tests/test_more.py", "from calc import add\n\ndef test_b():\n    assert add(1, 1) == 2\n"
+    )
+    repo.commit("fix")
+    receipt_path, review_path = tmp_path / "receipt.json", tmp_path / "review.json"
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    receipt = json.loads(receipt_path.read_text())
+    review = {"decision": "APPROVED", "receipt_id": receipt["id"], "warnings": []}
+    review_path.write_text(json.dumps(review))
+    command = ["triage", str(receipt_path), "--repo", str(repo.path)]
+    capsys.readouterr()
+
+    assert main(command) == 1
+    assert "task-not-judged" in capsys.readouterr().out
+    out = tmp_path / "triage.json"
+    assert main([*command, "--review", str(review_path), "--out", str(out)]) == 0
+    assert json.loads(out.read_text()) == {"human_required": False, "reasons": []}
+
+    receipt["body"]["risk"] = {"level": "low", "reasons": []}
+    receipt["body"]["verdict"] = "FAILED"
+    receipt_path.write_text(json.dumps(receipt))
+    assert main([*command, "--review", str(review_path)]) == 3
