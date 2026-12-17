@@ -1,6 +1,6 @@
 [project]
 name = "software-factory"
-version = "0.3.0"
+version = "0.4.0"
 description = "Livraison vérifiée pour agents de code : preuve rejouée hors de portée de l'agent, reçu signé, revue par un autre fournisseur"
 readme = "README.md"
 authors = [
