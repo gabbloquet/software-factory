@@ -52,3 +52,15 @@ def test_a_config_without_test_command_is_an_error(repo):
 
     with pytest.raises(ConfigError, match="tests.command"):
         load_config_from_commit(repo.path, base)
+
+
+def test_a_config_file_can_be_given_for_a_repository_that_has_none(tmp_path):
+    from software_factory.config import load_config_file
+
+    path = tmp_path / "factory.toml"
+    path.write_text(FACTORY_TOML)
+
+    config = load_config_file(path)
+
+    assert config.gates == {"lint": "ruff check"}
+    assert config.source.startswith(f"fichier {path} sha256:")

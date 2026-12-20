@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from software_factory.config import load_config_from_commit
+from software_factory.config import Config, load_config_from_commit
 from software_factory.diff_rules import Level, find_issues
 from software_factory.execution import fresh_copy, run_command
 from software_factory.mutation import run_mutation
@@ -54,8 +54,9 @@ def verify(
     heldout: Path | None = None,
     key: bytes | None = None,
     mutants: int = 0,
+    config: Config | None = None,
 ) -> dict[str, Any]:
-    config = load_config_from_commit(repository, base)
+    config = config or load_config_from_commit(repository, base)
     timeout = config.timeout_seconds
     checks: list[dict[str, Any]] = []
 
@@ -87,7 +88,11 @@ def verify(
         "schema": SCHEMA,
         "base": {"commit": base},
         "head": {"commit": head, "tree": tree_of_commit(repository, head)},
-        "config": {"test_command": config.test_command, "gates": config.gates},
+        "config": {
+            "source": config.source,
+            "test_command": config.test_command,
+            "gates": config.gates,
+        },
         "tests_restored_from_base": restored,
         "heldout": {"tree": heldout_tree} if heldout_tree is not None else None,
         "checks": checks,

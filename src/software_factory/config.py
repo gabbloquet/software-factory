@@ -4,6 +4,7 @@ Lire la config dans la base, et non dans le code livré, empêche l'agent d'affa
 les contrôles qui le jugent (remplacer la commande de test par `true`, par exemple).
 """
 
+import hashlib
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ class Config:
     timeout_seconds: int = 600
     max_changed_lines: int = DEFAULT_MAX_CHANGED_LINES
     human_paths: tuple[str, ...] = ()
+    source: str = "commit de base"
 
     def is_test_file(self, path: str) -> bool:
         candidate = PurePosixPath(path)
@@ -46,16 +48,8 @@ def _risk(section: dict[str, Any]) -> tuple[int, tuple[str, ...]]:
     return limit, tuple(paths)
 
 
-def load_config_from_commit(repository: Path, commit: str) -> Config:
-    shown = subprocess.run(
-        ["git", "show", f"{commit}:{CONFIG_FILE}"],
-        cwd=repository,
-        capture_output=True,
-        text=True,
-    )
-    if shown.returncode != 0:
-        raise ConfigError(f"{CONFIG_FILE} absent du commit {commit}")
-    data = tomllib.loads(shown.stdout)
+def _parse(text: str, source: str) -> Config:
+    data = tomllib.loads(text)
     tests = data.get("tests", {})
     if "command" not in tests:
         raise ConfigError(f"{CONFIG_FILE} : tests.command manquant")
@@ -67,4 +61,26 @@ def load_config_from_commit(repository: Path, commit: str) -> Config:
         timeout_seconds=int(tests.get("timeout_seconds", 600)),
         max_changed_lines=max_changed_lines,
         human_paths=human_paths,
+        source=source,
     )
+
+
+def load_config_file(path: Path) -> Config:
+    """Une config donnée par l'humain qui lance l'outil, pour un dépôt qui n'en a pas encore.
+
+    Jamais par l'agent : elle remplacerait le juge. Le reçu en garde le chemin et l'empreinte.
+    """
+    content = path.read_bytes()
+    return _parse(content.decode(), f"fichier {path} sha256:{hashlib.sha256(content).hexdigest()}")
+
+
+def load_config_from_commit(repository: Path, commit: str) -> Config:
+    shown = subprocess.run(
+        ["git", "show", f"{commit}:{CONFIG_FILE}"],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+    )
+    if shown.returncode != 0:
+        raise ConfigError(f"{CONFIG_FILE} absent du commit {commit}")
+    return _parse(shown.stdout, f"commit de base {commit}")

@@ -239,3 +239,37 @@ def test_verify_prints_what_the_mutants_say_about_the_tests(repo, tmp_path, caps
     repo.commit("doc")
     assert main(command) == 0
     assert "mutation: nothing-to-break" in capsys.readouterr().out
+
+
+def test_verify_can_judge_a_history_without_factory_toml(repo, tmp_path):
+    repo.write("calc.py", "def add(a, b):\n    return a - b\n")
+    repo.write(
+        "tests/test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
+    )
+    repo.write(
+        "conftest.py",
+        "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parent))\n",
+    )
+    repo.commit("base")
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    config = tmp_path / "factory.toml"
+    config.write_text(f'[tests]\ncommand = "{PYTEST}"\n')
+    out = tmp_path / "receipt.json"
+
+    code = main(
+        [
+            "verify",
+            "--repo",
+            str(repo.path),
+            "--base",
+            "HEAD~1",
+            "--config",
+            str(config),
+            "--out",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    assert json.loads(out.read_text())["body"]["config"]["source"].startswith("fichier ")

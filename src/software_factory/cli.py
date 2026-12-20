@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from software_factory.config import load_config_from_commit
+from software_factory.config import load_config_file, load_config_from_commit
 from software_factory.git import diff
 from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt, sign
 from software_factory.snapshot import tree_of_commit
@@ -70,6 +70,7 @@ def _verify(args: argparse.Namespace) -> int:
         heldout=Path(args.heldout).resolve() if args.heldout else None,
         key=_key(),
         mutants=args.mutants,
+        config=load_config_file(Path(args.config)) if args.config else None,
     )
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -227,6 +228,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--claim", help="proof.json écrit par l'agent")
     run.add_argument("--heldout", help="répertoire de tests que l'agent n'a jamais vus")
     run.add_argument("--mutants", type=int, default=0, help=MUTANTS_HELP)
+    run.add_argument(
+        "--config", help="factory.toml hors du dépôt, pour juger un historique qui n'en a pas"
+    )
     run.add_argument("--out", default=".factory/receipt.json")
     run.set_defaults(handler=_verify)
 
