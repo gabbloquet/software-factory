@@ -25,6 +25,7 @@ src/
     llm/       language model client
     calendar/  reads the associations' external calendars (iCal)
     mail/      notifications
+    system/    clock, id generator, JSON logger
   prompts/     the assistant's prompts, versioned
   config/      environment loading and model configuration
   main.ts      composition root
@@ -95,7 +96,7 @@ Every call sets a maximum number of output tokens. A request to the assistant ma
 
 <a id="llm-validated-output"></a>
 ### Validated output
-A model response is requested as structured output, then validated against a zod schema in the adapter. An invalid response becomes a typed error; never `JSON.parse` followed by `as`.
+A model response is requested as structured output, then validated against a zod schema in the adapter. An invalid response becomes a typed error; never `JSON.parse` followed by `as`. The arguments of a tool call are checked by the tool that receives them, and an invalid call is answered with an error the model can read.
 
 <a id="llm-prompts"></a>
 ### Prompts in one place
