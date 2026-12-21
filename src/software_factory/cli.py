@@ -219,7 +219,8 @@ def _loop(args: argparse.Namespace) -> int:
         repository,
         base,
         Path(args.task).read_text(),
-        author.ClaudeAuthor(
+        author.make_author(
+            args.author or config.author,
             [config.test_command, *config.gates.values()],
             model=args.model,
             max_budget_usd=args.max_budget_usd,
@@ -245,6 +246,49 @@ def _loop(args: argparse.Namespace) -> int:
     if result["status"] == "DELIVERED":
         _print_triage(result["triage"])
     return LOOP_EXIT.get(result["status"], 1)
+
+
+def _ask(question: str, choices: list[tuple[str, str]], default: int = 1) -> str:
+    print(question)
+    for number, (_, label) in enumerate(choices, 1):
+        print(f"  {number}. {label}")
+    while True:
+        answer = input(f"Choix [{default}] : ").strip() or str(default)
+        if answer.isdigit() and 1 <= int(answer) <= len(choices):
+            return choices[int(answer) - 1][0]
+        print(f"Réponds par un nombre entre 1 et {len(choices)}.")
+
+
+def _init(args: argparse.Namespace) -> int:
+    from software_factory.agents import AUTHORS, REVIEWERS, available_clis
+
+    path = Path(args.repo) / "factory.toml"
+    existing = path.read_text() if path.exists() else ""
+    if "[agents]" in existing:
+        print(f"{path} a déjà une section [agents] : modifie-la à la main.")
+        return 1
+    if not existing:
+        command = input("Commande qui lance les tests : ").strip()
+        existing = f"[tests]\ncommand = {json.dumps(command)}\n"
+    author = _ask("Quel agent écrit le code ?", [(name, a.label) for name, a in AUTHORS.items()])
+    clis = available_clis()
+    options = []
+    for name in AUTHORS[author].reviewers:
+        spec = REVIEWERS[name]
+        missing = spec.missing(os.environ, clis)
+        options.append((name, f"{spec.label}" + (f" (il manque {missing})" if missing else "")))
+    ready = [
+        n for n, (name, _) in enumerate(options, 1) if not REVIEWERS[name].missing(os.environ, clis)
+    ]
+    reviewer = _ask(
+        f"Qui relit ? (un autre fournisseur que {AUTHORS[author].label})",
+        options,
+        default=ready[0] if ready else 1,
+    )
+    section = f'\n[agents]\nauthor = "{author}"\nreviewer = "{reviewer}"\n'
+    path.write_text(existing.rstrip("\n") + "\n" + section)
+    print(f"Écrit dans {path} : {AUTHORS[author].label} écrit, {REVIEWERS[reviewer].label} relit.")
+    return 0
 
 
 def _agent_options(parser: argparse.ArgumentParser) -> None:
@@ -315,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     loop.add_argument("--repo", default=".")
     loop.add_argument("--base", default="HEAD")
     loop.add_argument("--max-turns", type=int, default=3)
-    loop.add_argument("--model", default="sonnet", help="modèle de l'auteur")
+    loop.add_argument("--model", help="modèle de l'auteur (défaut : celui de son CLI)")
     loop.add_argument("--max-budget-usd", type=float, default=1.0, help="plafond par tour")
     loop.add_argument("--review", action="store_true", help="revue par un autre fournisseur")
     _agent_options(loop)
@@ -324,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
     loop.add_argument("--branch", help="branche locale du résultat (défaut : factory/<date>)")
     loop.add_argument("--out", help="reçus et loop.json (défaut : .factory/loop-<date>)")
     loop.set_defaults(handler=_loop)
+
+    init = commands.add_parser("init", help="demande qui écrit et qui relit, écrit factory.toml")
+    init.add_argument("--repo", default=".")
+    init.set_defaults(handler=_init)
 
     args = parser.parse_args(argv)
     return args.handler(args)

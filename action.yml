@@ -12,18 +12,26 @@ inputs:
   hmac-key:
     description: "Clé de signature des reçus (secret FACTORY_HMAC_KEY)"
     required: true
-  google-api-key:
-    description: "Clé Gemini pour la revue par un autre fournisseur ; vide = pas de revue"
+  author:
+    description: "Agent qui a écrit le code : claude-code ou codex ; vide = [agents] de factory.toml"
     required: false
     default: ""
-  author-provider:
-    description: "Fournisseur du modèle qui a écrit le code (une revue par le même est signalée)"
+  reviewer:
+    description: "Relecteur : gemini ou openai (claude demande le CLI) ; vide = factory.toml, sinon un autre fournisseur que l'auteur"
     required: false
-    default: "anthropic"
+    default: ""
+  google-api-key:
+    description: "Clé Gemini du relecteur ; sans aucune clé, pas de revue"
+    required: false
+    default: ""
+  openai-api-key:
+    description: "Clé OpenAI du relecteur ; sans aucune clé, pas de revue"
+    required: false
+    default: ""
   review-model:
-    description: "Modèle Gemini de la revue"
+    description: "Modèle du relecteur ; vide = celui du relecteur"
     required: false
-    default: "gemini-3.8-flash"
+    default: ""
   claim:
     description: "proof.json écrit par l'agent, relatif à la racine du dépôt ; vide = aucun"
     required: false
@@ -91,20 +99,29 @@ runs:
 
     - name: Revue par un autre fournisseur
       id: review
-      if: inputs.google-api-key != '' && steps.verify.outputs.verdict == 'VERIFIED'
+      if: (inputs.google-api-key != '' || inputs.openai-api-key != '') && steps.verify.outputs.verdict == 'VERIFIED'
       shell: bash
       env:
         FACTORY_HMAC_KEY: ${{ inputs.hmac-key }}
         GOOGLE_API_KEY: ${{ inputs.google-api-key }}
-        AUTHOR: ${{ inputs.author-provider }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        AUTHOR: ${{ inputs.author }}
+        REVIEWER: ${{ inputs.reviewer }}
         MODEL: ${{ inputs.review-model }}
       run: |
+        dir="$RUNNER_TEMP/factory"
+        args=("$dir/receipt.json" --out "$dir/review.json")
+        if [[ -n "$AUTHOR" ]]; then args+=(--author "$AUTHOR"); fi
+        if [[ -n "$REVIEWER" ]]; then args+=(--reviewer "$REVIEWER"); fi
+        if [[ -n "$MODEL" ]]; then args+=(--review-model "$MODEL"); fi
         set +e
-        "$FACTORY" review "$RUNNER_TEMP/factory/receipt.json" --author-provider "$AUTHOR" \
-          --model "$MODEL" --out "$RUNNER_TEMP/factory/review.json" | tee "$RUNNER_TEMP/factory/review.txt"
+        "$FACTORY" review "${args[@]}" | tee "$dir/review.txt"
         set -e
-        decision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decision"])' "$RUNNER_TEMP/factory/review.json")
-        echo "decision=$decision" >> "$GITHUB_OUTPUT"
+        # Pas de review.json : aucun relecteur possible ou relecteur en panne. Le tri appellera un humain.
+        if [[ -f "$dir/review.json" ]]; then
+          decision=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decision"])' "$dir/review.json")
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Tri par risque
       id: triage

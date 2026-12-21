@@ -316,3 +316,38 @@ def test_a_reviewer_that_breaks_is_a_clean_error(repo, tmp_path, monkeypatch, ca
         main(["review", str(receipt_path), "--repo", str(repo.path), "--reviewer", "gemini"]) == 5
     )
     assert "relecteur en panne : RuntimeError: 429 no credits" in capsys.readouterr().out
+
+
+def test_init_asks_who_writes_and_who_reviews(tmp_path, monkeypatch, capsys):
+    answers = iter(["2", ""])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    monkeypatch.setattr("software_factory.agents.available_clis", lambda: {"claude": True})
+    monkeypatch.setenv("GOOGLE_API_KEY", "k")
+    (tmp_path / "factory.toml").write_text('[tests]\ncommand = "pytest"\n')
+
+    assert main(["init", "--repo", str(tmp_path)]) == 0
+
+    written = (tmp_path / "factory.toml").read_text()
+    assert written.startswith('[tests]\ncommand = "pytest"\n')
+    assert '[agents]\nauthor = "codex"\nreviewer = "claude"\n' in written
+    assert "Claude (claude -p)" in capsys.readouterr().out
+    assert main(["init", "--repo", str(tmp_path)]) == 1
+
+
+def test_init_creates_factory_toml_with_the_test_command(tmp_path, monkeypatch):
+    answers = iter(["uv run pytest", "1", "2"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    monkeypatch.setattr("software_factory.agents.available_clis", lambda: {})
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    assert main(["init", "--repo", str(tmp_path)]) == 0
+
+    from software_factory.config import load_config_file
+
+    config = load_config_file(tmp_path / "factory.toml")
+    assert (config.test_command, config.author, config.reviewer) == (
+        "uv run pytest",
+        "claude-code",
+        "openai",
+    )

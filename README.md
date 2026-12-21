@@ -8,7 +8,7 @@ Livraison vérifiée pour agents de code. Quand un agent dit « c'est fait, les 
 2. **Le déterministe d'abord.** Lint, format, types et tests passent avant toute revue par un LLM ; un reçu non vérifié ne coûte aucun token.
 3. **Rejouer en contexte neuf.** Chaque exécution part d'une copie écrite depuis les objets git du commit : ni `.git`, ni fichier non suivi, ni cache laissé par l'agent.
 4. **L'agent ne change pas son juge.** `factory.toml` est lu dans le commit de base ; y toucher est une erreur. Les commandes tournent sans les variables `FACTORY_*`, donc sans la clé de signature, et sans la clé du relecteur.
-5. **Revue par un autre fournisseur.** Une revue par le fournisseur de l'auteur est signalée.
+5. **Revue par un autre fournisseur.** On dit qui écrit, l'outil choisit qui relit chez un autre fournisseur ; le même fournisseur est refusé, sauf demande explicite, et la revue le signale alors.
 6. **Un agent qui avoue un échec n'est jamais compté comme tricheur.** Seule une réussite déclarée peut être réfutée.
 
 ## Ce que `verify` rejoue
@@ -34,8 +34,8 @@ uv run factory verify --base origin/main --head HEAD --claim proof.json
 FACTORY_HMAC_KEY=… uv run factory seal .factory/receipt.json
 # Au moment du merge : le reçu correspond-il au code exact ?
 FACTORY_HMAC_KEY=… uv run factory check-receipt .factory/receipt.json --require-verified
-# Revue par Gemini (GOOGLE_API_KEY ou GEMINI_API_KEY), seulement si le reçu est VERIFIED
-uv run factory review .factory/receipt.json --task tache.md --author-provider anthropic
+# Revue par un autre fournisseur que l'auteur, seulement si le reçu est VERIFIED
+uv run factory review .factory/receipt.json --task tache.md --author claude-code
 ```
 
 Codes de sortie : `verify` 0/1/2 (VERIFIED/FAILED/UNCONFIRMED) ; `seal` 0/1/2 (signé/autre commit/retouché ou clé absente) ; `check-receipt` 0/1/2/3 (VALID/STALE/TAMPERED/non VERIFIED) ; `review` 0/1/2/3 (APPROVED/CHANGES_REQUESTED/SKIPPED/reçu non valide) ; `triage` 0/1/3 (humain non requis/requis/reçu non valide) ; `loop` : voir plus bas.
@@ -64,6 +64,26 @@ Un humain n'est **pas requis** seulement si les trois sont vrais :
 | `change-not-tested`, `weak-tests`, `mutation-not-measurable` | Avec `--mutants` : voir la section suivante |
 
 Le risque est calculé par `verify` et scellé dans le reçu, avec les règles du commit de base : une livraison ne peut pas baisser son propre risque. Dans l'Action, la sortie `human-required` vaut `true` ou `false`. Elle ne fait pas échouer le check : un risque élevé n'est pas une erreur.
+
+## Qui écrit, qui relit : `factory init`
+
+`factory init` demande quel agent écrit le code et propose un relecteur d'un autre fournisseur, en disant ce qui manque (clé, CLI). Il écrit le choix dans `factory.toml` :
+
+```toml
+[agents]
+author = "codex"
+reviewer = "claude"
+```
+
+| Auteur | Relecteurs proposés, dans l'ordre |
+|---|---|
+| `claude-code` (Anthropic) | `gemini` (`GOOGLE_API_KEY`), `openai` (`OPENAI_API_KEY`) |
+| `codex` (OpenAI) | `claude` (CLI `claude`, sur l'abonnement), `gemini` |
+
+- Sans `reviewer`, le premier relecteur disponible est pris. `--author` et `--reviewer` remplacent `factory.toml` le temps d'une commande.
+- Un relecteur du même fournisseur que l'auteur est refusé ; `--allow-same-provider` l'accepte, et le tri demande alors un humain.
+- `factory loop --author codex` fait écrire Codex (`codex exec`, bac à sable `workspace-write`). Codex ne donne pas son coût, compté à zéro.
+- Non vérifié en réel : l'auteur Codex (CLI non installé ici, testé avec un faux) et le relecteur OpenAI (compte sans crédits au 21/12/2026).
 
 ## Tester les tests : `--mutants`
 
@@ -125,7 +145,9 @@ jobs:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
           hmac-key: ${{ secrets.FACTORY_HMAC_KEY }}
-          google-api-key: ${{ secrets.GOOGLE_API_KEY }}   # facultatif : sans elle, pas de revue
+          author: claude-code                             # facultatif : sinon [agents] de factory.toml
+          google-api-key: ${{ secrets.GOOGLE_API_KEY }}   # une clé de relecteur au moins, sinon pas de revue
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           claim: proof.json                               # facultatif : la déclaration de l'agent
           mutants: "10"                                   # facultatif : tester les tests
 ```
@@ -176,6 +198,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Versions
 
+- **Non publié** : `factory init`, auteur et relecteur paramétrables (`--author`, `--reviewer`, `[agents]`), auteur Codex, relecteurs Claude et OpenAI, `verify --config`.
 - **v0.4.0** : `--mutants` ; un délai dépassé arrête aussi les processus enfants ; `factory loop` ne commite plus les fichiers générés (`__pycache__`, `node_modules`…).
 - **v0.3.0** : `factory triage`, et la sortie `human-required` de l'Action.
 - **v0.2.0** : `factory loop` ; contournements de la v0.1.0 fermés.
