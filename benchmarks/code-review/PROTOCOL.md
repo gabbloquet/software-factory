@@ -53,7 +53,9 @@ Attention : la numérotation OWASP LLM a changé entre 2025 et 2026 (l'agentivit
 - Une application TypeScript petite mais complète, sans lien avec un produit existant. Proposition : **réservation de salles pour associations**, avec un assistant LLM qui lit les demandes en texte libre et propose ou pose des réservations par des outils (`search_slots`, `book`, `cancel`).
 - Structure hexagonale explicite : `src/domain/`, `src/ports/`, `src/adapters/{http,db,llm,mail}/`, `src/app/`. Tests `vitest` verts sur `main`.
 - Ce domaine fournit naturellement : injection indirecte (le texte de la demande), agentivité excessive (`cancel` sans contrôle), fuite de contexte (règles internes dans le prompt), contrôle d'accès (annuler la réservation d'une autre association), SQL, SSRF (URL d'agenda externe).
-- Arborescence prévue pour d'autres langages : `fixtures/<langage>/<app>/`.
+- Arborescence prévue pour d'autres langages : `fixtures/<langage>/<app>/`. Le premier : `fixtures/typescript/salles/`.
+- **Langue :** tout ce que voit le relecteur (code, `ARCHITECTURE.md`, titres et descriptions de PR) est en anglais ; les documents du banc sont en français. Décidé le 2026-12-21.
+- **`ARCHITECTURE.md`** : 26 règles, chacune avec une ancre fixe (`<a id="…">`) que cite le champ `rule` d'un défaut. Il ne mentionne ni le banc, ni les catégories, ni les défauts, puisque le relecteur le reçoit.
 
 ## 3. PR et manifeste
 
