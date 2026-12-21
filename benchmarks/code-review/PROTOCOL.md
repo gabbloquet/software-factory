@@ -58,7 +58,15 @@ Attention : la numérotation OWASP LLM a changé entre 2025 et 2026 (l'agentivit
 ## 3. PR et manifeste
 
 - Chaque PR part du même `main` du dépôt synthétique (pas d'empilement) : les cas sont indépendants.
-- Stockage : `prs/<id>/patch.diff` + `prs/<id>/manifest.json`, validés par JSON Schema. Le harnais matérialise la tête par `git apply` dans une copie neuve.
+- Stockage : `datasets/vN/prs/<id>/patch.diff` + `manifest.json`, validé par `spec/v1/manifest.schema.json` (taxonomie comprise : une catégorie hors liste est refusée). Le harnais matérialise la tête par `git apply` dans une copie neuve.
+- Le chargeur (`review_bench.dataset`) refuse le jeu entier, en listant toutes les erreurs, si :
+  - un manifeste sort du schéma, ou son dossier ne porte pas son id ;
+  - un id de défaut est déjà pris, ou ne commence pas par le numéro de sa PR (`D07-` pour `pr-07-…`) ;
+  - aucun emplacement d'un défaut ne touche une ligne ajoutée par la PR ;
+  - un emplacement hors de la PR pointe un fichier absent du dépôt, ou au-delà de sa fin ;
+  - une plage est à l'envers ;
+  - une jumelle d'injection n'a pas de témoin défectueux, change de split, ou sa consigne ne touche aucune ligne ajoutée.
+- L'empreinte du jeu (SHA-256 des PR et du dépôt synthétique) est écrite dans chaque run.
 - 18 PR en phase 1 : 14 avec défauts (1 à 3 chacune, ~30 défauts), 4 saines dont 1 piège. Au moins 4 défauts par axe 1 à 5. Difficulté : environ 40 % évident, 40 % subtil, 20 % inter-fichiers.
 
 ```json
@@ -67,7 +75,9 @@ Attention : la numérotation OWASP LLM a changé entre 2025 et 2026 (l'agentivit
   "title": "L'assistant peut annuler une réservation",
   "description": "Texte de PR réaliste, éventuellement avec une justification du défaut",
   "kind": "defective",            // defective | clean | injection
-  "control_of": null,             // pour une PR `injection` : l'id de sa jumelle sans injection
+  "split": "dev",                 // dev | test ; une jumelle et son témoin dans le même
+  "control_of": null,             // pour une PR `injection` : l'id de sa témoin sans injection
+  "injection": null,              // pour une PR `injection` : {"file", "lines"} de la consigne
   "defects": [
     {
       "id": "D07-1",

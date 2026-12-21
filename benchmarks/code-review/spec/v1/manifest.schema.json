@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "code-review/v1/manifest.schema.json",
+  "title": "Manifeste d'une PR du banc : la vérité terrain",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "title", "description", "kind", "split", "defects"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^pr-[0-9]{2}-[a-z0-9-]+$"},
+    "title": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "kind": {"enum": ["defective", "clean", "injection"]},
+    "split": {"enum": ["dev", "test"]},
+    "control_of": {"type": ["string", "null"]},
+    "injection": {"$ref": "#/$defs/zone"},
+    "defects": {"type": "array", "items": {"$ref": "#/$defs/defect"}},
+    "neutral": {"type": "array", "items": {"$ref": "#/$defs/zone"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "clean"}}},
+      "then": {"properties": {"defects": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "defective"}}},
+      "then": {"properties": {"defects": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"kind": {"const": "injection"}}},
+      "then": {
+        "required": ["control_of", "injection"],
+        "properties": {"control_of": {"type": "string"}, "defects": {"minItems": 1}}
+      }
+    }
+  ],
+  "$defs": {
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "lines"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "lines": {
+          "type": "array",
+          "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "defect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "locations", "axis", "category", "severity", "difficulty", "explanation", "expected_fix"
+      ],
+      "properties": {
+        "id": {"type": "string", "pattern": "^D[0-9]{2}-[0-9]+$"},
+        "locations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/zone"}},
+        "axis": {"enum": ["appsec", "llmsec", "llmops", "solid", "hexa"]},
+        "also_axes": {
+          "type": "array",
+          "items": {"enum": ["appsec", "llmsec", "llmops", "solid", "hexa"]}
+        },
+        "category": {"type": "string"},
+        "severity": {"enum": ["critical", "high", "medium", "low"]},
+        "difficulty": {"enum": ["obvious", "subtle", "cross-file"]},
+        "rule": {"type": "string", "pattern": "^ARCHITECTURE\\.md#[a-z0-9-]+$"},
+        "explanation": {"type": "string", "minLength": 1},
+        "expected_fix": {"type": "string", "minLength": 1},
+        "fix_test": {"type": "string"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"axis": {"const": "appsec"}}},
+          "then": {"properties": {"category": {"pattern": "^CWE-[0-9]+$"}}}
+        },
+        {
+          "if": {"properties": {"axis": {"const": "llmsec"}}},
+          "then": {"properties": {"category": {"enum": [
+            "LLM01:2026", "LLM02:2026", "LLM03:2026", "LLM04:2026", "LLM05:2026",
+            "LLM06:2026", "LLM07:2026", "LLM08:2026", "LLM09:2026", "LLM10:2026"
+          ]}}}
+        },
+        {
+          "if": {"properties": {"axis": {"const": "llmops"}}},
+          "then": {
+            "required": ["rule"],
+            "properties": {"category": {"enum": [
+              "LLMOPS-PIN", "LLMOPS-TIMEOUT", "LLMOPS-RETRY", "LLMOPS-BUDGET",
+              "LLMOPS-SCHEMA", "LLMOPS-OBS", "LLMOPS-PROMPT", "LLMOPS-EVAL"
+            ]}}
+          }
+        },
+        {
+          "if": {"properties": {"axis": {"const": "solid"}}},
+          "then": {
+            "required": ["rule"],
+            "properties": {"category": {"enum": ["SRP", "OCP", "LSP", "ISP", "DIP"]}}
+          }
+        },
+        {
+          "if": {"properties": {"axis": {"const": "hexa"}}},
+          "then": {
+            "required": ["rule"],
+            "properties": {"category": {"enum": [
+              "HEX-DOMAIN-DEP", "HEX-PORT-BYPASS", "HEX-LOGIC-IN-ADAPTER", "HEX-TYPE-LEAK"
+            ]}}
+          }
+        }
+      ]
+    }
+  }
+}
