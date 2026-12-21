@@ -71,6 +71,24 @@ def fingerprint(*roots: Path) -> str:
     return digest.hexdigest()
 
 
+ANCHOR = re.compile(r'<a id="([a-z0-9-]+)"></a>')
+
+
+def _anchors(fixture: Path) -> set[str]:
+    architecture = fixture / "ARCHITECTURE.md"
+    if not architecture.is_file():
+        return set()
+    return set(ANCHOR.findall(architecture.read_text(encoding="utf-8")))
+
+
+def _check_rules(manifest: dict[str, Any], anchors: set[str]) -> list[str]:
+    return [
+        f"{d['id']} : la règle {d['rule']} n'existe pas dans ARCHITECTURE.md"
+        for d in manifest["defects"]
+        if "rule" in d and d["rule"].removeprefix("ARCHITECTURE.md#") not in anchors
+    ]
+
+
 def _check_locations(
     manifest: dict[str, Any], added: dict[str, set[int]], fixture: Path
 ) -> list[str]:
@@ -101,6 +119,7 @@ def _check_locations(
 
 def load_dataset(dataset_dir: Path, fixture_dir: Path) -> Dataset:
     validator = Draft202012Validator(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+    anchors = _anchors(fixture_dir)
     errors: list[str] = []
     valid: list[dict[str, Any]] = []  # conformes au schéma : les contrôles croisés portent sur eux
     loaded: list[tuple[dict[str, Any], str]] = []
@@ -122,6 +141,7 @@ def load_dataset(dataset_dir: Path, fixture_dir: Path) -> Dataset:
                 if not defect["id"].startswith(f"D{number}-"):
                     problems.append(f"{defect['id']} : l'id doit commencer par D{number}-")
             problems += _check_locations(manifest, added_lines(diff), fixture_dir)
+            problems += _check_rules(manifest, anchors)
         errors += [f"{name} : {problem}" for problem in problems]
         if not problems:
             loaded.append((manifest, diff))

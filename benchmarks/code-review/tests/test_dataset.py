@@ -42,6 +42,7 @@ def _write(root, manifests, patches=None):
     (fixture / "src").mkdir(parents=True, exist_ok=True)
     (fixture / "src" / "repo.ts").write_text("line 1\nline 3\nline 4\n")
     (fixture / "src" / "port.ts").write_text("a\nb\nc\n")
+    (fixture / "ARCHITECTURE.md").write_text('<a id="hex-domain-types"></a>\n### Domain types\n')
     for index, manifest in enumerate(manifests):
         folder = dataset / "prs" / manifest["id"]
         folder.mkdir(parents=True, exist_ok=True)
@@ -205,3 +206,14 @@ def test_toutes_les_erreurs_d_un_coup(tmp_path):
     bad = [_variant(kind="buggy"), _variant(id="pr-02-x", defects=[_defect(id="D02-1", axis="x")])]
     message = _errors(tmp_path, bad)
     assert "pr-01-search" in message and "pr-02-x" in message
+
+
+def test_regle_citee_presente_dans_architecture(tmp_path):
+    defect = _defect(axis="hexa", category="HEX-TYPE-LEAK", rule="ARCHITECTURE.md#hex-domain-types")
+    load_dataset(*_write(tmp_path, [_variant(defects=[defect])]))
+
+
+def test_regle_citee_absente_de_architecture(tmp_path):
+    defect = _defect(axis="hexa", category="HEX-TYPE-LEAK", rule="ARCHITECTURE.md#hex-nope")
+    message = _errors(tmp_path, [_variant(defects=[defect])])
+    assert "D01-1" in message and "hex-nope" in message

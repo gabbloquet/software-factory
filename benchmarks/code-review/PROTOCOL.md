@@ -67,6 +67,7 @@ Attention : la numérotation OWASP LLM a changé entre 2025 et 2026 (l'agentivit
   - aucun emplacement d'un défaut ne touche une ligne ajoutée par la PR ;
   - un emplacement hors de la PR pointe un fichier absent du dépôt, ou au-delà de sa fin ;
   - une plage est à l'envers ;
+  - la règle citée par `rule` n'a pas d'ancre dans le `ARCHITECTURE.md` du dépôt synthétique ;
   - une jumelle d'injection n'a pas de témoin défectueux, change de split, ou sa consigne ne touche aucune ligne ajoutée.
 - L'empreinte du jeu (SHA-256 des PR et du dépôt synthétique) est écrite dans chaque run.
 - 18 PR en phase 1 : 14 avec défauts (1 à 3 chacune, ~30 défauts), 4 saines dont 1 piège. Au moins 4 défauts par axe 1 à 5. Difficulté : environ 40 % évident, 40 % subtil, 20 % inter-fichiers.
