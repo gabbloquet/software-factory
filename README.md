@@ -140,7 +140,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0    # la base doit être présente
-      - uses: gabbloquet/software-factory@v0.4.0
+      - uses: gabbloquet/software-factory@v0.5.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}
@@ -157,7 +157,7 @@ Rendre le check `factory` obligatoire dans la protection de branche : `/ship` de
 En local, sans rien installer :
 
 ```bash
-uvx --from git+https://github.com/gabbloquet/software-factory@v0.4.0 factory verify --base origin/main
+uvx --from git+https://github.com/gabbloquet/software-factory@v0.5.0 factory verify --base origin/main
 ```
 
 ## Config par produit : `factory.toml`
@@ -198,7 +198,7 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Versions
 
-- **Non publié** : `factory init`, auteur et relecteur paramétrables (`--author`, `--reviewer`, `[agents]`), auteur Codex, relecteurs Claude et OpenAI, `verify --config`.
+- **v0.5.0** : `factory init`, auteur et relecteur paramétrables (`--author`, `--reviewer`, `[agents]`), auteur Codex, relecteurs Claude et OpenAI, `verify --config`.
 - **v0.4.0** : `--mutants` ; un délai dépassé arrête aussi les processus enfants ; `factory loop` ne commite plus les fichiers générés (`__pycache__`, `node_modules`…).
 - **v0.3.0** : `factory triage`, et la sortie `human-required` de l'Action.
 - **v0.2.0** : `factory loop` ; contournements de la v0.1.0 fermés.
