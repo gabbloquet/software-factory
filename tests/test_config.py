@@ -64,3 +64,13 @@ def test_a_config_file_can_be_given_for_a_repository_that_has_none(tmp_path):
 
     assert config.gates == {"lint": "ruff check"}
     assert config.source.startswith(f"fichier {path} sha256:")
+
+
+def test_the_agents_are_read_from_the_base_and_checked(repo):
+    repo.write("factory.toml", FACTORY_TOML + '\n[agents]\nauthor = "codex"\nreviewer = "claude"\n')
+    config = load_config_from_commit(repo.path, repo.commit())
+    assert (config.author, config.reviewer) == ("codex", "claude")
+
+    repo.write("factory.toml", FACTORY_TOML + '\n[agents]\nauthor = "cursor"\n')
+    with pytest.raises(ConfigError, match="cursor"):
+        load_config_from_commit(repo.path, repo.commit())

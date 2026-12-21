@@ -273,3 +273,46 @@ def test_verify_can_judge_a_history_without_factory_toml(repo, tmp_path):
 
     assert code == 0
     assert json.loads(out.read_text())["body"]["config"]["source"].startswith("fichier ")
+
+
+def test_review_refuses_a_reviewer_of_the_author_provider_or_without_its_key(
+    repo, tmp_path, monkeypatch, capsys
+):
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    review = ["review", str(receipt_path), "--repo", str(repo.path)]
+    capsys.readouterr()
+
+    assert main([*review, "--author", "codex", "--reviewer", "openai"]) == 4
+    assert "même fournisseur" in capsys.readouterr().out
+    assert main([*review, "--author", "claude-code", "--reviewer", "openai"]) == 4
+    assert "OPENAI_API_KEY" in capsys.readouterr().out
+
+
+def test_a_reviewer_that_breaks_is_a_clean_error(repo, tmp_path, monkeypatch, capsys):
+    import software_factory.agents as agents
+
+    def broken(model):
+        def call(prompt, schema):
+            raise RuntimeError("429 no credits")
+
+        call.provider = "google"
+        return call
+
+    project(repo)
+    repo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    repo.commit("fix")
+    receipt_path = tmp_path / "receipt.json"
+    main(["verify", "--repo", str(repo.path), "--base", "HEAD~1", "--out", str(receipt_path)])
+    monkeypatch.setenv("GOOGLE_API_KEY", "k")
+    monkeypatch.setitem(agents.MAKERS, "gemini", broken)
+    capsys.readouterr()
+
+    assert (
+        main(["review", str(receipt_path), "--repo", str(repo.path), "--reviewer", "gemini"]) == 5
+    )
+    assert "relecteur en panne : RuntimeError: 429 no credits" in capsys.readouterr().out

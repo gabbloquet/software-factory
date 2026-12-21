@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from software_factory.agents import AgentError, load_agents
+
 CONFIG_FILE = "factory.toml"
 DEFAULT_TEST_PATHS = ("tests/**", "**/test_*.py", "**/*_test.py", "**/conftest.py")
 DEFAULT_MAX_CHANGED_LINES = 400
@@ -29,6 +31,8 @@ class Config:
     max_changed_lines: int = DEFAULT_MAX_CHANGED_LINES
     human_paths: tuple[str, ...] = ()
     source: str = "commit de base"
+    author: str = "claude-code"
+    reviewer: str | None = None
 
     def is_test_file(self, path: str) -> bool:
         candidate = PurePosixPath(path)
@@ -54,6 +58,10 @@ def _parse(text: str, source: str) -> Config:
     if "command" not in tests:
         raise ConfigError(f"{CONFIG_FILE} : tests.command manquant")
     max_changed_lines, human_paths = _risk(data.get("risk", {}))
+    try:
+        agents = load_agents(data)
+    except AgentError as error:
+        raise ConfigError(str(error)) from error
     return Config(
         test_command=tests["command"],
         test_paths=tuple(tests.get("paths", DEFAULT_TEST_PATHS)),
@@ -62,6 +70,8 @@ def _parse(text: str, source: str) -> Config:
         max_changed_lines=max_changed_lines,
         human_paths=human_paths,
         source=source,
+        author=agents["author"],
+        reviewer=agents["reviewer"],
     )
 
 

@@ -3,7 +3,8 @@
 Codes de sortie de `verify` : 0 VERIFIED, 1 FAILED, 2 UNCONFIRMED.
 Codes de sortie de `check-receipt` : 0 VALID, 1 STALE, 2 TAMPERED, 3 intact mais non VERIFIED.
 Codes de sortie de `seal` : 0 signé, 1 reçu d'un autre commit, 2 reçu retouché ou clé absente.
-Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide.
+Codes de sortie de `review` : 0 APPROVED, 1 CHANGES_REQUESTED, 2 SKIPPED, 3 reçu non valide,
+4 aucun relecteur possible, 5 relecteur en panne.
 Codes de sortie de `triage` : 0 humain non requis, 1 humain requis, 3 reçu non valide.
 Codes de sortie de `loop` : 0 DELIVERED, 1 arrêt sans livraison, 2 panne de l'auteur ou de la revue.
 La clé de signature vient de `FACTORY_HMAC_KEY` (secret de CI, jamais lisible par l'agent).
@@ -18,7 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from software_factory.config import load_config_file, load_config_from_commit
+from software_factory.agents import AgentError
+from software_factory.config import Config, load_config_file, load_config_from_commit
 from software_factory.git import diff
 from software_factory.receipt import ReceiptError, ReceiptStatus, check_receipt, sign
 from software_factory.snapshot import tree_of_commit
@@ -121,8 +123,20 @@ def _seal(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reviewer(args: argparse.Namespace, config: Config) -> tuple[Any, str]:
+    """Le relecteur et le fournisseur de l'auteur : la ligne de commande, sinon factory.toml."""
+    from software_factory.agents import AUTHORS, choose_reviewer, make_reviewer
+
+    author = args.author or config.author
+    spec = choose_reviewer(
+        author, args.reviewer or config.reviewer, allow_same_provider=args.allow_same_provider
+    )
+    print(f"auteur : {AUTHORS[author].label}  relecteur : {spec.label}")
+    return make_reviewer(spec, args.review_model), AUTHORS[author].provider
+
+
 def _review(args: argparse.Namespace) -> int:
-    from software_factory.review import GeminiReviewer, review_delivery
+    from software_factory.review import review_delivery
 
     repository = Path(args.repo).resolve()
     receipt = json.loads(Path(args.receipt).read_text())
@@ -133,13 +147,23 @@ def _review(args: argparse.Namespace) -> int:
         print(f"receipt {status.value}: no review")
         return 3
     changes = diff(repository, body["base"]["commit"], head)
-    result = review_delivery(
-        receipt,
-        changes,
-        GeminiReviewer(args.model),
-        author_provider=args.author_provider,
-        task=Path(args.task).read_text() if args.task else None,
-    )
+    config = load_config_from_commit(repository, body["base"]["commit"])
+    try:
+        reviewer, author_provider = _reviewer(args, config)
+    except AgentError as error:
+        print(f"pas de revue : {error}")
+        return 4
+    try:
+        result = review_delivery(
+            receipt,
+            changes,
+            reviewer,
+            author_provider=author_provider,
+            task=Path(args.task).read_text() if args.task else None,
+        )
+    except Exception as error:  # quota, réseau, réponse illisible : pas de revue, pas de crash
+        print(f"relecteur en panne : {type(error).__name__}: {error}")
+        return 5
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
@@ -178,11 +202,17 @@ def _triage(args: argparse.Namespace) -> int:
 def _loop(args: argparse.Namespace) -> int:
     from software_factory import author
     from software_factory.loop import run_loop
-    from software_factory.review import GeminiReviewer
 
     repository = Path(args.repo).resolve()
     base = _commit(repository, args.base)
     config = load_config_from_commit(repository, base)
+    reviewer = None
+    if args.review:
+        try:
+            reviewer, _ = _reviewer(args, config)
+        except AgentError as error:
+            print(f"pas de boucle : {error}")
+            return 2
     run = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = Path(args.out or f".factory/loop-{run}")
     result = run_loop(
@@ -195,7 +225,7 @@ def _loop(args: argparse.Namespace) -> int:
             max_budget_usd=args.max_budget_usd,
         ),
         max_turns=args.max_turns,
-        reviewer=GeminiReviewer(args.review_model) if args.review else None,
+        reviewer=reviewer,
         heldout=Path(args.heldout).resolve() if args.heldout else None,
         mutants=args.mutants,
         branch=args.branch or f"factory/{run}",
@@ -215,6 +245,23 @@ def _loop(args: argparse.Namespace) -> int:
     if result["status"] == "DELIVERED":
         _print_triage(result["triage"])
     return LOOP_EXIT.get(result["status"], 1)
+
+
+def _agent_options(parser: argparse.ArgumentParser) -> None:
+    from software_factory.agents import AUTHORS, REVIEWERS
+
+    parser.add_argument("--author", choices=AUTHORS, help="qui a écrit (défaut : factory.toml)")
+    parser.add_argument(
+        "--reviewer",
+        choices=REVIEWERS,
+        help="qui relit (défaut : factory.toml, sinon un autre fournisseur disponible)",
+    )
+    parser.add_argument("--review-model", help="modèle du relecteur (défaut : celui du relecteur)")
+    parser.add_argument(
+        "--allow-same-provider",
+        action="store_true",
+        help="accepter un relecteur du même fournisseur que l'auteur (un humain sera requis)",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -251,8 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("receipt")
     review.add_argument("--repo", default=".")
     review.add_argument("--task", help="fichier décrivant la tâche demandée à l'agent")
-    review.add_argument("--author-provider", default="anthropic")
-    review.add_argument("--model", default="gemini-3.8-flash")
+    _agent_options(review)
     review.add_argument("--out", default=".factory/review.json")
     review.set_defaults(handler=_review)
 
@@ -271,8 +317,8 @@ def main(argv: list[str] | None = None) -> int:
     loop.add_argument("--max-turns", type=int, default=3)
     loop.add_argument("--model", default="sonnet", help="modèle de l'auteur")
     loop.add_argument("--max-budget-usd", type=float, default=1.0, help="plafond par tour")
-    loop.add_argument("--review", action="store_true", help="revue Gemini après un VERIFIED")
-    loop.add_argument("--review-model", default="gemini-3.8-flash")
+    loop.add_argument("--review", action="store_true", help="revue par un autre fournisseur")
+    _agent_options(loop)
     loop.add_argument("--heldout", help="tests cachés : l'auteur sait seulement s'ils échouent")
     loop.add_argument("--mutants", type=int, default=0, help=MUTANTS_HELP)
     loop.add_argument("--branch", help="branche locale du résultat (défaut : factory/<date>)")

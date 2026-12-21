@@ -25,6 +25,7 @@ factory = "software_factory.cli:main"
 [project.optional-dependencies]
 review = [
     "google-genai==3.9.0",
+    "openai==3.74.1",
 ]
 
 [tool.ruff]

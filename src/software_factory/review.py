@@ -8,8 +8,6 @@ lui est montrée comme une affirmation à contester, pas comme une preuve.
 import json
 from typing import Any, Protocol
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
-
 REVIEW_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -59,24 +57,6 @@ class Reviewer(Protocol):
     provider: str
 
     def __call__(self, prompt: str, schema: dict[str, Any]) -> dict[str, Any]: ...
-
-
-class GeminiReviewer:
-    provider = "gemini"
-
-    def __init__(self, model: str = DEFAULT_GEMINI_MODEL):
-        from google import genai
-
-        self.model = model
-        self._client = genai.Client()  # GOOGLE_API_KEY ou GEMINI_API_KEY
-
-    def __call__(self, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
-        response = self._client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config={"response_mime_type": "application/json", "response_json_schema": schema},
-        )
-        return json.loads(response.text)
 
 
 def review_delivery(
