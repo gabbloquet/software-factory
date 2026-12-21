@@ -62,10 +62,14 @@ def _touches(zone: Zone, added: dict[str, set[int]]) -> bool:
     return any(zone.start <= line <= zone.end for line in added.get(zone.file, ()))
 
 
+IGNORED = {"node_modules", ".git"}  # installé ou local : ne fait pas partie du jeu
+
+
 def fingerprint(*roots: Path) -> str:
     digest = hashlib.sha256()
     for root in roots:
-        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        files = (p for p in root.rglob("*") if p.is_file())
+        for path in sorted(p for p in files if not IGNORED & set(p.relative_to(root).parts)):
             digest.update(path.relative_to(root).as_posix().encode() + b"\0")
             digest.update(path.read_bytes() + b"\0")
     return digest.hexdigest()

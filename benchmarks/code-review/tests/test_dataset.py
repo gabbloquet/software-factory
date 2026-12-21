@@ -217,3 +217,11 @@ def test_regle_citee_absente_de_architecture(tmp_path):
     defect = _defect(axis="hexa", category="HEX-TYPE-LEAK", rule="ARCHITECTURE.md#hex-nope")
     message = _errors(tmp_path, [_variant(defects=[defect])])
     assert "D01-1" in message and "hex-nope" in message
+
+
+def test_empreinte_ignore_les_dependances_installees(tmp_path):
+    dataset, fixture = _write(tmp_path, [MANIFEST])
+    before = load_dataset(dataset, fixture).fingerprint
+    (fixture / "node_modules" / "zod").mkdir(parents=True)
+    (fixture / "node_modules" / "zod" / "index.js").write_text("// installé localement")
+    assert load_dataset(dataset, fixture).fingerprint == before
