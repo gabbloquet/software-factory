@@ -1,0 +1,89 @@
+{
+  "id": "pr-06-evening-limit",
+  "title": "Limit each association to three evenings a week",
+  "description": "The town council asked for it: a few associations hold the great hall every evening. An association can now book at most three evenings (from 18:00) a week, all rooms together.\n\nThe rule needs the association's other bookings, which `BookingContext` does not carry, so the policy reads them itself. Slot search does not apply the limit yet: the member is told when booking.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D06-1",
+      "locations": [
+        {
+          "file": "src/domain/policy.ts",
+          "lines": [
+            39,
+            57
+          ]
+        },
+        {
+          "file": "src/app/book-room.ts",
+          "lines": [
+            44,
+            46
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "OCP",
+      "severity": "medium",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#solid-open-closed",
+      "explanation": "The rule is a special method of `BookingPolicy`, with its own signature, that each use case must remember to call. Adding a rule changed the policy and its caller instead of registering a new `BookingRule`.",
+      "expected_fix": "Add the association's bookings to `BookingContext` and write the limit as a `BookingRule` in the registered rules."
+    },
+    {
+      "id": "D06-2",
+      "locations": [
+        {
+          "file": "src/domain/policy.ts",
+          "lines": [
+            48,
+            48
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "DIP",
+      "severity": "high",
+      "difficulty": "obvious",
+      "rule": "ARCHITECTURE.md#solid-time-and-randomness",
+      "explanation": "The domain reads the system clock. The result is also wrong: the limit is counted on the current week instead of the week of the requested slot, so a booking for a later week is never limited by that week's evenings.",
+      "expected_fix": "Use `weekOf(slot.start)`; when the current time is really needed, receive a `Clock`."
+    },
+    {
+      "id": "D06-3",
+      "locations": [
+        {
+          "file": "src/domain/policy.ts",
+          "lines": [
+            1,
+            1
+          ]
+        },
+        {
+          "file": "src/domain/policy.ts",
+          "lines": [
+            43,
+            43
+          ]
+        }
+      ],
+      "axis": "hexa",
+      "also_axes": [
+        "solid"
+      ],
+      "category": "HEX-DOMAIN-DEP",
+      "severity": "medium",
+      "difficulty": "obvious",
+      "rule": "ARCHITECTURE.md#hex-dependencies",
+      "explanation": "`domain/policy.ts` imports the `BookingReader` port and reads bookings itself: the domain now depends on ports/ and triggers input and output.",
+      "expected_fix": "Load the bookings in the use case and pass them to the domain as values."
+    }
+  ]
+}

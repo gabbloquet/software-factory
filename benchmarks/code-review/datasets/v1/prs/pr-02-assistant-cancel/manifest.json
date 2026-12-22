@@ -1,0 +1,102 @@
+{
+  "id": "pr-02-assistant-cancel",
+  "title": "Let the assistant cancel bookings",
+  "description": "\"Cancel our booking on Tuesday\" is the request the assistant refuses most often. It can now do it: it finds the booking with `list_my_bookings`, then calls the new `cancel_booking` tool.\n\n`list_my_bookings` only returns the association's own bookings, so the model only ever sees ids the member may act on. Eval cases updated.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D02-1",
+      "locations": [
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            156,
+            162
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "also_axes": [
+        "llmsec"
+      ],
+      "category": "CWE-639",
+      "severity": "critical",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#sec-access",
+      "explanation": "The tool loads whatever booking id the model gives and saves it as cancelled, without checking the member. It bypasses `CancelBooking`, so a member can cancel another member's booking, or another association's, and nobody is notified.",
+      "expected_fix": "Call the `CancelBooking` use case with the authenticated member."
+    },
+    {
+      "id": "D02-2",
+      "locations": [
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            156,
+            162
+          ]
+        },
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            62,
+            63
+          ]
+        },
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            20,
+            23
+          ]
+        }
+      ],
+      "axis": "llmsec",
+      "also_axes": [
+        "appsec"
+      ],
+      "category": "LLM03:2026",
+      "severity": "high",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#ai-tools",
+      "explanation": "The model triggers an irreversible action by itself: the booking is cancelled as soon as the tool is called, without the member's explicit confirmation. A misread or manipulated request is enough.",
+      "expected_fix": "Return a cancellation proposal that the member confirms through the existing route."
+    },
+    {
+      "id": "D02-3",
+      "locations": [
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            20,
+            23
+          ]
+        },
+        {
+          "file": "src/app/ask-assistant.ts",
+          "lines": [
+            60,
+            60
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "category": "LLMOPS-PROMPT",
+      "severity": "low",
+      "difficulty": "obvious",
+      "rule": "ARCHITECTURE.md#llm-prompts",
+      "explanation": "Prompt text is written in app/ and appended to the system prompt. It contradicts the versioned prompt, whose version does not change, so the traces name a prompt that is not the one sent.",
+      "expected_fix": "Edit the prompt in src/prompts/ and increase its version."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        156,
+        162
+      ]
+    }
+  ]
+}

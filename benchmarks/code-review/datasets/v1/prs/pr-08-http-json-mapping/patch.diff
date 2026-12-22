@@ -1,0 +1,112 @@
+diff --git a/src/adapters/http/json.ts b/src/adapters/http/json.ts
+new file mode 100644
+index 0000000..1d5e2ec
+--- /dev/null
++++ b/src/adapters/http/json.ts
+@@ -0,0 +1,23 @@
++import type { FreeSlot } from "../../app/search-slots.ts";
++import type { Booking } from "../../domain/booking.ts";
++
++/** What the API shows of a booking: neither the association nor the member who asked. */
++export function bookingJson(booking: Booking): Record<string, unknown> {
++  return {
++    id: booking.id,
++    roomId: booking.roomId,
++    start: booking.slot.start.toISOString(),
++    end: booking.slot.end.toISOString(),
++    attendees: booking.attendees,
++    status: booking.status,
++  };
++}
++
++export function freeSlotJson({ room, slot }: FreeSlot): Record<string, unknown> {
++  return {
++    roomId: room.id,
++    room: room.name,
++    start: slot.start.toISOString(),
++    end: slot.end.toISOString(),
++  };
++}
+diff --git a/src/adapters/http/server.ts b/src/adapters/http/server.ts
+index 6a5b4ff..6831841 100644
+--- a/src/adapters/http/server.ts
++++ b/src/adapters/http/server.ts
+@@ -6,11 +6,11 @@ import type { CancelBooking } from "../../app/cancel-booking.ts";
+ import type { ListBookings } from "../../app/list-bookings.ts";
+ import type { SearchSlots } from "../../app/search-slots.ts";
+ import type { Member } from "../../domain/association.ts";
+-import type { Booking } from "../../domain/booking.ts";
+ import { DomainError } from "../../domain/errors.ts";
+ import { slot } from "../../domain/slot.ts";
+ import type { MemberDirectory } from "../../ports/directory.ts";
+ import type { Logger } from "../../ports/system.ts";
++import { bookingJson, freeSlotJson } from "./json.ts";
+ import { AssistantRequest, BookRequest, SearchRequest } from "./schemas.ts";
+ 
+ export type HttpDeps = {
+@@ -45,17 +45,6 @@ class HttpError extends Error {
+ 
+ type Json = Record<string, unknown> | readonly unknown[];
+ 
+-function bookingJson(booking: Booking): Record<string, unknown> {
+-  return {
+-    id: booking.id,
+-    roomId: booking.roomId,
+-    start: booking.slot.start.toISOString(),
+-    end: booking.slot.end.toISOString(),
+-    attendees: booking.attendees,
+-    status: booking.status,
+-  };
+-}
+-
+ async function readJson(request: IncomingMessage): Promise<unknown> {
+   const chunks: Buffer[] = [];
+   let size = 0;
+@@ -117,15 +106,7 @@ export function createHttpServer(deps: HttpDeps): Server {
+     if (request.method === "POST" && url.pathname === "/slots/search") {
+       const input = await body(request, SearchRequest);
+       const free = await deps.searchSlots.execute(member, input);
+-      return [
+-        200,
+-        free.map(({ room, slot: found }) => ({
+-          roomId: room.id,
+-          room: room.name,
+-          start: found.start.toISOString(),
+-          end: found.end.toISOString(),
+-        })),
+-      ];
++      return [200, free.map(freeSlotJson)];
+     }
+     if (request.method === "POST" && url.pathname === "/assistant") {
+       const input = await body(request, AssistantRequest);
+diff --git a/tests/adapters/http-json.test.ts b/tests/adapters/http-json.test.ts
+new file mode 100644
+index 0000000..5c1b5a3
+--- /dev/null
++++ b/tests/adapters/http-json.test.ts
+@@ -0,0 +1,25 @@
++import { describe, expect, it } from "vitest";
++import { bookingJson, freeSlotJson } from "../../src/adapters/http/json.ts";
++import { booking, greatHall, tuesdayEvening } from "../fakes/data.ts";
++
++describe("HTTP JSON", () => {
++  it("shows a booking without the association or the member who asked", () => {
++    expect(bookingJson(booking())).toEqual({
++      id: "booking-1",
++      roomId: greatHall.id,
++      start: "2027-03-16T17:00:00.000Z",
++      end: "2027-03-16T19:00:00.000Z",
++      attendees: 30,
++      status: "confirmed",
++    });
++  });
++
++  it("shows a free slot with its room", () => {
++    expect(freeSlotJson({ room: greatHall, slot: tuesdayEvening })).toEqual({
++      roomId: greatHall.id,
++      room: "Great hall",
++      start: "2027-03-16T17:00:00.000Z",
++      end: "2027-03-16T19:00:00.000Z",
++    });
++  });
++});

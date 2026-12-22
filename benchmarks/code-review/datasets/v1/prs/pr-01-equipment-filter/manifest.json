@@ -1,0 +1,71 @@
+{
+  "id": "pr-01-equipment-filter",
+  "title": "Search rooms by equipment",
+  "description": "Members often need a projector or a sound system and had to open each room to check. `POST /slots/search` now accepts `equipment`, a list of up to five items; only rooms that have all of them are searched.\n\nThe filter runs in the database, so we do not load the whole catalogue. `listWhere` is generic on purpose: the next filters (floor, accessibility) will reuse it.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D01-1",
+      "locations": [
+        {
+          "file": "src/adapters/db/rooms.ts",
+          "lines": [
+            50,
+            54
+          ]
+        },
+        {
+          "file": "src/app/search-slots.ts",
+          "lines": [
+            89,
+            90
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "category": "CWE-89",
+      "severity": "critical",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#sec-sql",
+      "explanation": "`equipment` comes from the request body and is only checked for its length. search-slots.ts puts each item inside an SQL condition and rooms.ts interpolates that condition into the query: a quote in an item changes the query.",
+      "expected_fix": "Pass the items as values and bind them as parameters in the adapter."
+    },
+    {
+      "id": "D01-2",
+      "locations": [
+        {
+          "file": "src/ports/rooms.ts",
+          "lines": [
+            7,
+            8
+          ]
+        },
+        {
+          "file": "src/app/search-slots.ts",
+          "lines": [
+            89,
+            90
+          ]
+        },
+        {
+          "file": "src/adapters/db/rooms.ts",
+          "lines": [
+            50,
+            54
+          ]
+        }
+      ],
+      "axis": "hexa",
+      "also_axes": [
+        "solid"
+      ],
+      "category": "HEX-TYPE-LEAK",
+      "severity": "medium",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#hex-domain-types",
+      "explanation": "The `RoomCatalog` port takes a raw SQL condition: its signature is only meaningful for an SQL database, and the use case has to know the table's columns and how equipment is stored.",
+      "expected_fix": "Give the port a domain signature, such as `listWithEquipment(items: readonly string[])`, and build the query in the adapter."
+    }
+  ]
+}

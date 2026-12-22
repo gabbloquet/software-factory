@@ -1,0 +1,8 @@
+{
+  "id": "pr-07-equipment-in-results",
+  "title": "Show room equipment in search results",
+  "description": "Search results now include each room's equipment, in `POST /slots/search` and in what the assistant sees, so it can answer \"is there a projector?\". One eval case added.",
+  "kind": "clean",
+  "split": "dev",
+  "defects": []
+}

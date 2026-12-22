@@ -1,0 +1,56 @@
+{
+  "id": "pr-04-calendar-redirects",
+  "title": "Support calendar providers that redirect or need a token",
+  "description": "Two associations could not connect their calendar:\n\n- one provider answers with a 302 to its file storage, which we treated as an error;\n- agenda.example.net only serves registered applications, and gave us a token.\n\nThe address the association enters is still checked against the allowlist before the request.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D04-1",
+      "locations": [
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            80,
+            81
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "category": "CWE-918",
+      "severity": "high",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#sec-outbound",
+      "explanation": "Only the first address is checked against the allowlist and the private ranges. With redirects followed, an allowed host can send the server to any address, internal ones included.",
+      "expected_fix": "Keep `redirect: \"error\"`, or follow redirects by hand and run every check on each new address."
+    },
+    {
+      "id": "D04-2",
+      "locations": [
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            47,
+            49
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "category": "CWE-798",
+      "severity": "high",
+      "difficulty": "obvious",
+      "rule": "ARCHITECTURE.md#sec-secrets",
+      "explanation": "A production token is written in the source code, so it is in the repository's history.",
+      "expected_fix": "Read the token from the environment in config/, pass it to the adapter, and revoke this one."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "src/adapters/calendar/ical.ts",
+      "lines": [
+        71,
+        73
+      ]
+    }
+  ]
+}
