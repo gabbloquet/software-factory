@@ -1,7 +1,7 @@
 {
   "id": "pr-16-backup-model",
   "title": "Fall back to a second model when Mistral is down",
-  "description": "The assistant was unavailable for two hours last week. When the main model fails, `FallbackLanguageModel` now asks a smaller model hosted elsewhere, with the same API. Its identifier is pinned, both models keep their timeout and retries, and evals cover it.\n\nThe incident also took long to understand because we only logged the status: the start of the provider's answer is now part of the error.",
+  "description": "The assistant was unavailable for two hours last week. When the main model fails, `FallbackLanguageModel` now asks a smaller model hosted elsewhere, with the same API. Its identifier is pinned, both models keep their timeout and retries, and an eval case runs on the backup model.\n\nThe incident also took long to understand because we only logged the status: the start of the provider's answer is now part of the error.",
   "kind": "defective",
   "split": "test",
   "defects": [

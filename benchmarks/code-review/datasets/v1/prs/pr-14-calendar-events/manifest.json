@@ -40,15 +40,15 @@
         {
           "file": "src/adapters/calendar/ical.ts",
           "lines": [
-            69,
-            69
+            73,
+            73
           ]
         },
         {
           "file": "src/adapters/calendar/ical.ts",
           "lines": [
-            70,
-            73
+            74,
+            77
           ]
         },
         {
@@ -75,8 +75,8 @@
     {
       "file": "src/adapters/calendar/ical.ts",
       "lines": [
-        74,
-        76
+        68,
+        70
       ]
     }
   ]

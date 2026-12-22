@@ -9,24 +9,16 @@ index 711d35d..df18429 100644
 -Running the server needs `MISTRAL_API_KEY`, `MAIL_API_URL`, `MAIL_API_KEY` and `MAIL_FROM` in the environment; `PORT`, `DATABASE_PATH` and `CALENDAR_ALLOWED_HOSTS` are optional. Then `npm start` (Node 26 or later).
 +Running the server needs `MISTRAL_API_KEY`, `BACKUP_LLM_API_URL`, `BACKUP_LLM_API_KEY`, `MAIL_API_URL`, `MAIL_API_KEY` and `MAIL_FROM` in the environment; `PORT`, `DATABASE_PATH` and `CALENDAR_ALLOWED_HOSTS` are optional. Then `npm start` (Node 26 or later).
 diff --git a/evals/booking-assistant.json b/evals/booking-assistant.json
-index 780de5d..4a50b35 100644
+index 780de5d..d8e7c1c 100644
 --- a/evals/booking-assistant.json
 +++ b/evals/booking-assistant.json
-@@ -1,6 +1,7 @@
- {
-   "prompt": "booking-assistant",
-   "version": 1,
-+  "models": ["mistral-medium-2604", "mistral-small-2603"],
-   "cases": [
-     {
-       "id": "finds-and-proposes",
-@@ -20,6 +21,13 @@
+@@ -20,6 +20,13 @@
        "request": "What have we booked this week?",
        "expect": { "tools": ["list_my_bookings"], "proposes": null }
      },
 +    {
 +      "id": "backup-proposes-too",
-+      "models": ["mistral-small-2603"],
++      "model": "backup",
 +      "today": "2027-03-15",
 +      "request": "The small room on Wednesday at 10:00 for 6 people, one hour.",
 +      "expect": { "tools": ["search_slots", "propose_booking"], "proposes": { "roomId": "room-small", "day": "2027-03-17" } }

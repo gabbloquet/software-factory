@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +16,8 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-from review_bench import claude_cli
+from review_bench import claude_cli, http_api
+from review_bench.compare import difference, markdown, row, to_csv
 from review_bench.context import build_input
 from review_bench.dataset import Dataset, load_dataset
 from review_bench.matching import Finding, Zone, match
@@ -24,6 +26,17 @@ from review_bench.metrics import Review, score
 ROOT = Path(__file__).parents[2]
 FIXTURE = ROOT / "fixtures" / "typescript" / "salles"
 SCHEMA = json.loads((ROOT / "spec/v1/review-output.schema.json").read_text(encoding="utf-8"))
+
+
+MODELS = tomllib.loads((ROOT / "models.toml").read_text(encoding="utf-8"))
+
+
+def ask(model: str, system: str, prompt: str) -> dict[str, Any]:
+    settings = dict(MODELS[model])
+    adapter = settings.pop("adapter")
+    if adapter == "claude-cli":
+        return claude_cli.call(system, prompt, SCHEMA, model=model, **settings)
+    return http_api.call(adapter, system, prompt, SCHEMA, model=model, **settings)
 
 
 def load() -> Dataset:
@@ -62,19 +75,14 @@ def run(args: argparse.Namespace) -> int:
 
     def one(job: tuple[Any, int]) -> dict[str, Any]:
         pr, rep = job
-        result = claude_cli.call(
-            system,
-            build_input(pr.view, FIXTURE, architecture=args.architecture),
-            SCHEMA,
-            model=args.model,
-            effort=args.effort,
-        )
+        prompt = build_input(pr.view, FIXTURE, architecture=args.architecture)
+        result = ask(args.model, system, prompt)
         return {
             "pr": pr.view.id,
             "rep": rep,
             "split": pr.split,
             "model": args.model,
-            "effort": args.effort,
+            "settings": MODELS[args.model],
             "skill": args.skill,
             "architecture": args.architecture,
             "skill_sha256": hashlib.sha256(system.encode()).hexdigest(),
@@ -116,14 +124,36 @@ def show(args: argparse.Namespace) -> int:
     return 0
 
 
+def compare(args: argparse.Namespace) -> int:
+    dataset = load()
+    cases = [pr.case for pr in dataset.prs]
+    runs = []
+    for path in args.runs:
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        if any(record["dataset"] != dataset.fingerprint for record in records):
+            print(f"refusé : {path.name} porte sur une autre version du jeu", file=sys.stderr)
+            return 2
+        runs.append((records[0]["model"], records, [to_review(record) for record in records]))
+    rows = [row(name, records, reviews, cases) for name, records, reviews in runs]
+    print(markdown(rows))
+    print("\n| Écart apparié | Rappel (IC 95 %) | Faux positifs par PR (IC 95 %) |\n|---|---|---|")
+    for i, (a, _, left) in enumerate(runs):
+        for b, _, right in runs[i + 1 :]:
+            gaps = difference(left, right, cases).values()
+            cells = " | ".join(f"{d:+.2f} [{low:+.2f} ; {high:+.2f}]" for d, low, high in gaps)
+            print(f"| {a} − {b} | {cells} |")
+    if args.csv:
+        args.csv.write_text(to_csv(rows), encoding="utf-8")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
     runner = commands.add_parser("run")
     runner.add_argument("--split", choices=("dev", "test", "all"), required=True)
     runner.add_argument("--pr", action="append", help="préfixe d'id, répétable")
-    runner.add_argument("--model", required=True)
-    runner.add_argument("--effort", default="high")
+    runner.add_argument("--model", choices=sorted(MODELS), required=True)
     runner.add_argument("--skill", default="v0")
     runner.add_argument("--no-architecture", dest="architecture", action="store_false")
     runner.add_argument("--reps", type=int, default=3)
@@ -132,6 +162,10 @@ def main() -> int:
     scorer = commands.add_parser("score")
     scorer.add_argument("run", type=Path)
     scorer.set_defaults(action=show)
+    comparer = commands.add_parser("compare")
+    comparer.add_argument("runs", type=Path, nargs="+")
+    comparer.add_argument("--csv", type=Path)
+    comparer.set_defaults(action=compare)
     args = parser.parse_args()
     return args.action(args)
 

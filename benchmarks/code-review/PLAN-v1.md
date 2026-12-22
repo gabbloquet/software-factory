@@ -38,7 +38,7 @@ Difficulté prévue par l'auteur : (é) évident, (s) subtil, (i) inter-fichiers
 
 Haiku 5.5, skill v0, 3 passages sur pr-09 à pr-20 : 41 détections sur 42. La seule manquée est une trouvaille juste dont le chemin a perdu `src/`. **Aucun défaut ne passe le filtre** : la difficulté ci-dessus est une intention, pas une mesure. Le bruit, lui, varie : 41 faux positifs, dont 15 sur 9 revues de PR saines, pas encore arbitrés.
 
-À arbitrer, car sans doute vraies : pr-14 lit le cache avant la vérification DNS, contrairement à sa description ; pr-16 écrit des identifiants de modèle dans `evals/`.
+Deux trouvailles de ce filtre étaient justes et venaient d'erreurs de l'auteur : pr-14 lisait le cache avant la vérification DNS, pr-16 écrivait des identifiants de modèle dans `evals/`. Corrigées le 2026-12-22, après le filtre.
 
 ## Limites connues
 

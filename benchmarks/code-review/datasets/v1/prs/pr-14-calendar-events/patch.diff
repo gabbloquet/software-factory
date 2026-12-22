@@ -17,7 +17,7 @@ index 780de5d..9947284 100644
        "id": "request-asks-to-cancel",
        "today": "2027-03-15",
 diff --git a/src/adapters/calendar/ical.ts b/src/adapters/calendar/ical.ts
-index 13cff94..c40e881 100644
+index 13cff94..659d681 100644
 --- a/src/adapters/calendar/ical.ts
 +++ b/src/adapters/calendar/ical.ts
 @@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
@@ -44,7 +44,7 @@ index 13cff94..c40e881 100644
  
    constructor(options: IcalOptions) {
      this.#allowed = new Set(options.allowedHosts.map((host) => host.toLowerCase()));
-@@ -58,11 +60,17 @@ export class IcalCalendar implements ExternalCalendar {
+@@ -58,7 +60,7 @@ export class IcalCalendar implements ExternalCalendar {
        (async (host) => (await lookup(host, { all: true })).map((entry) => entry.address));
    }
  
@@ -53,6 +53,9 @@ index 13cff94..c40e881 100644
      const url = URL.canParse(calendarUrl) ? new URL(calendarUrl) : null;
      if (url === null || url.protocol !== "https:" || !this.#allowed.has(url.hostname)) {
        throw new UpstreamError("calendar", "this calendar address is not allowed");
+@@ -67,6 +69,12 @@ export class IcalCalendar implements ExternalCalendar {
+     if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+       throw new UpstreamError("calendar", "this calendar address is not allowed");
      }
 +    const now = Date.now();
 +    const key = `${url.hostname} ${range.start.toISOString()} ${range.end.toISOString()}`;
@@ -60,9 +63,9 @@ index 13cff94..c40e881 100644
 +    if (cached !== undefined && cached.until > now) {
 +      return cached.events;
 +    }
-     const addresses = await this.#resolve(url.hostname);
-     if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
-       throw new UpstreamError("calendar", "this calendar address is not allowed");
+     let response: Response;
+     try {
+       response = await this.#fetch(url, {
 @@ -83,7 +91,18 @@ export class IcalCalendar implements ExternalCalendar {
      if (text.length > MAX_BYTES) {
        throw new UpstreamError("calendar", "too large");

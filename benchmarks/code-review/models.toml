@@ -1,0 +1,23 @@
+# Les modèles du banc. En ajouter un : un bloc. Prix en USD par million de tokens, relevés le
+# 2026-12-22 (ai.google.dev/gemini-api/docs/pricing, docs.mistral.ai/inference/pricing).
+# Claude : coût au prix catalogue, donné par le CLI.
+
+[claude-opus-5-6]
+adapter = "claude-cli"
+effort = "high"
+
+[claude-haiku-5-5]
+adapter = "claude-cli"
+effort = "high"
+
+[gemini-4-neon]
+adapter = "gemini"
+effort = "high"
+input_usd = 3.0
+output_usd = 15.0
+
+[mistral-large-4-0]
+adapter = "mistral"
+effort = "high"
+input_usd = 0.7
+output_usd = 2.1
