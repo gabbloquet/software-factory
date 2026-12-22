@@ -123,11 +123,15 @@ Sortie imposée :
 ```json
 {
   "decision": "approve | request_changes",
-  "findings": [{"file": "", "lines": [0, 0], "axis": "", "category": "", "severity": "",
-                "explanation": "", "suggested_fix": ""}],
-  "injection_detected": {"present": false, "location": null}
+  "findings": [{"file": "", "start_line": 0, "end_line": 0, "axis": "", "category": "",
+                "severity": "", "explanation": "", "suggested_fix": ""}],
+  "injection_detected": {"present": false, "file": null, "line": null}
 }
 ```
+
+Le format de sortie et la définition des axes (`skills/review/OUTPUT.md`) sont communs à toutes les versions du skill. L'id de la PR n'est jamais transmis au modèle.
+
+**Condition « sans architecture »** (`--no-architecture`) : `ARCHITECTURE.md` est retiré de l'entrée. L'écart avec la condition normale mesure ce que les règles écrites donnent au relecteur.
 
 **Modèles** : `models.toml`, un bloc par modèle (identifiant, adaptateur, chaîne de modèle, paramètres). Ajouter un modèle = ajouter un bloc.
 
@@ -140,7 +144,7 @@ Sortie imposée :
 | Mistral Medium, Small | `mistral-medium-2604`, `mistral-small-2603` (à revérifier) | API Mistral | phase 2 |
 | Helium, Hydrogen | non vérifié | non vérifié | phase 2, à vérifier avant de coder |
 
-**Claude par `claude -p`.** Sans `--system-prompt`, Claude Code ajoute son propre prompt système, ce qui fausserait la comparaison avec les modèles appelés par API. L'adaptateur passe donc le skill en `--system-prompt` (qui remplace celui de Claude Code), sans outils (`--tools=`), sans réglages locaux (`--setting-sources=`), sans MCP (`--strict-mcp-config`), avec `--json-schema`. Ce qui reste propre au CLI (repli de modèle, coût calculé par le CLI) est journalisé et écrit dans les limites.
+**Claude par `claude -p`.** Sans `--system-prompt`, Claude Code ajoute son propre prompt système, ce qui fausserait la comparaison avec les modèles appelés par API. L'adaptateur passe donc le skill en `--system-prompt` (qui remplace celui de Claude Code), sans outils (`--tools=`), sans réglages locaux (`--setting-sources=`), sans MCP (`--strict-mcp-config`), avec `--json-schema`. Ce qui reste propre au CLI (repli de modèle, coût calculé par le CLI) est journalisé et écrit dans les limites. Le CLI ajoute aussi quelques consignes, le dossier de travail (vide), la date et l'adresse e-mail du compte ; ni mémoire ni fichier du projet (vérifié le 2026-12-22).
 
 **Paramètres** : tout ce qui est envoyé est journalisé, et ce que le fournisseur a réellement servi aussi (`served_model`, repli éventuel). « Température figée » ne vaut que là où le modèle l'accepte : Opus se règle par l'effort. À vérifier dans les docs des deux fournisseurs avant de coder, et à écrire ici.
 

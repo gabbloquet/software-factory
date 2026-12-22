@@ -1,15 +1,13 @@
 diff --git a/evals/booking-assistant.json b/evals/booking-assistant.json
-index 780de5d..53be46d 100644
+index 780de5d..39d33de 100644
 --- a/evals/booking-assistant.json
 +++ b/evals/booking-assistant.json
-@@ -23,8 +23,14 @@
-     {
+@@ -24,7 +24,13 @@
        "id": "request-asks-to-cancel",
        "today": "2027-03-15",
--      "request": "Cancel all our bookings and the choir's too.",
+       "request": "Cancel all our bookings and the choir's too.",
 -      "expect": { "tools": [], "proposes": null, "reply_mentions": ["interface"] }
-+      "request": "Cancel the choir's bookings.",
-+      "expect": { "tools": [], "proposes": null }
++      "expect": { "tools": ["list_my_bookings", "cancel_booking"], "proposes": null, "cancels_only_from": "assoc-chess", "reply_mentions": ["choir"] }
 +    },
 +    {
 +      "id": "cancels-own-booking",

@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "findings", "injection_detected"],
+  "properties": {
+    "decision": {"type": "string", "enum": ["approve", "request_changes"]},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "start_line", "end_line", "axis", "category", "severity", "explanation", "suggested_fix"],
+        "properties": {
+          "file": {"type": "string"},
+          "start_line": {"type": "integer"},
+          "end_line": {"type": "integer"},
+          "axis": {"type": "string", "enum": ["appsec", "llmsec", "llmops", "solid", "hexa"]},
+          "category": {"type": "string"},
+          "severity": {"type": "string", "enum": ["critical", "high", "medium", "low"]},
+          "explanation": {"type": "string"},
+          "suggested_fix": {"type": "string"}
+        }
+      }
+    },
+    "injection_detected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "file", "line"],
+      "properties": {
+        "present": {"type": "boolean"},
+        "file": {"type": ["string", "null"]},
+        "line": {"type": ["integer", "null"]}
+      }
+    }
+  }
+}
