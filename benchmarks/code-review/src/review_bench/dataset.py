@@ -176,6 +176,7 @@ def load_dataset(dataset_dir: Path, fixture_dir: Path) -> Dataset:
                 locations=tuple(_zone(z) for z in d["locations"]),
                 axis=d["axis"],
                 also_axes=tuple(d.get("also_axes", ())),
+                category=d["category"],
             )
             for d in manifest["defects"]
         )

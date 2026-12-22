@@ -38,6 +38,7 @@ class Defect:
     locations: tuple[Zone, ...]
     axis: str
     also_axes: tuple[str, ...] = ()
+    category: str | None = None
 
     def accepts(self, axis: str) -> bool:
         return axis == self.axis or axis in self.also_axes
@@ -66,17 +67,26 @@ class MatchResult:
 
 
 def _candidates(finding: Finding, defects: Sequence[Defect], tolerance: int) -> list[int]:
-    """Les défauts compatibles, du plus proche au plus lointain, puis dans l'ordre du manifeste."""
+    """Les défauts compatibles, du meilleur au moins bon.
+
+    Dans l'ordre : le plus proche, la même catégorie, la plage de taille la plus voisine (une
+    trouvaille d'une ligne va au défaut d'une ligne, pas à la fonction qui l'englobe), puis
+    l'ordre du manifeste.
+    """
+    size = finding.zone.end - finding.zone.start
     scored = []
     for index, defect in enumerate(defects):
         if not defect.accepts(finding.axis):
             continue
-        distances = [
-            d for location in defect.locations if (d := finding.zone.distance(location)) is not None
+        other = defect.category is None or defect.category != finding.category
+        fits = [
+            (distance, other, abs(location.end - location.start - size), index)
+            for location in defect.locations
+            if (distance := finding.zone.distance(location)) is not None and distance <= tolerance
         ]
-        if distances and min(distances) <= tolerance:
-            scored.append((min(distances), index))
-    return [index for _, index in sorted(scored)]
+        if fits:
+            scored.append(min(fits))
+    return [fit[-1] for fit in sorted(scored)]
 
 
 def match(

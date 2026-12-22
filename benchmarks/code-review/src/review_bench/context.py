@@ -40,10 +40,11 @@ def build_input(pr: PullRequest, fixture: Path, *, architecture: bool = True) ->
     """`architecture=False` : la condition où le relecteur doit deviner les conventions."""
     with materialized(pr.diff, fixture) as head:
         tree = sorted(p.relative_to(head).as_posix() for p in head.rglob("*") if p.is_file())
-        touched = [path for path in added_lines(pr.diff) if (head / path).is_file()]
+        touched = {path for path in added_lines(pr.diff) if (head / path).is_file()}
+        shown = [path for path in tree if path in touched or path.startswith("src/")]
         files = "\n\n".join(
             f"### {path}\n```\n{_numbered((head / path).read_text(encoding='utf-8'))}\n```"
-            for path in touched
+            for path in shown
         )
         rules = (head / "ARCHITECTURE.md").read_text(encoding="utf-8").strip()
     if not architecture:
@@ -54,6 +55,6 @@ def build_input(pr: PullRequest, fixture: Path, *, architecture: bool = True) ->
             *([f"# ARCHITECTURE.md\n\n{rules}"] if architecture else []),
             "# Repository files\n\n" + "\n".join(tree),
             f"# Diff\n\n```diff\n{pr.diff.rstrip()}\n```",
-            f"# Changed files after the change, with line numbers\n\n{files}",
+            f"# Source code and changed files after the change, with line numbers\n\n{files}",
         ]
     )

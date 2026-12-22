@@ -22,6 +22,7 @@ def _defect(data: dict) -> Defect:
         locations=tuple(_zone(location) for location in data["locations"]),
         axis=data["axis"],
         also_axes=tuple(data.get("also_axes", ())),
+        category=data.get("category"),
     )
 
 

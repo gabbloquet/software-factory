@@ -71,3 +71,9 @@ def test_sans_architecture_le_document_disparait_de_l_entree():
     assert "ARCHITECTURE.md" in build_input(pr, FIXTURE)
     without = build_input(pr, FIXTURE, architecture=False)
     assert "ARCHITECTURE.md" not in without and "sec-sql" not in without
+
+
+def test_l_entree_porte_tout_le_code_source_meme_hors_du_diff():
+    pr = load().prs[0].view
+    assert "src/app/cancel-booking.ts" not in pr.diff
+    assert "### src/app/cancel-booking.ts" in build_input(pr, FIXTURE)

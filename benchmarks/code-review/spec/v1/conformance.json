@@ -90,6 +90,24 @@
       "expected": {"findings": ["tp:D1"], "missed": ["D2"]}
     },
     {
+      "name": "à distance égale, la catégorie départage avant l'ordre du manifeste",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [39, 58]}], "axis": "solid", "category": "OCP"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [48, 48]}], "axis": "solid", "category": "DIP"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [39, 58], "axis": "solid", "category": "DIP"}],
+      "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
+    },
+    {
+      "name": "sans catégorie commune, la plage de taille la plus proche départage",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [39, 58]}], "axis": "solid", "also_axes": ["hexa"], "category": "OCP"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [48, 48]}], "axis": "solid", "also_axes": ["hexa"], "category": "DIP"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [48, 48], "axis": "hexa", "category": "hidden clock"}],
+      "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
+    },
+    {
       "name": "trouvaille sur une zone neutre : ni vraie ni fausse",
       "defects": [],
       "neutral": [{"file": "a.ts", "lines": [20, 22]}],
