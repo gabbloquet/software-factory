@@ -97,6 +97,28 @@
         156,
         162
       ]
+    },
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        73,
+        79
+      ],
+      "axes": [
+        "solid"
+      ],
+      "reason": "N3, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        27,
+        34
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N4, adjudications/2026-12-22.md"
     }
   ]
 }

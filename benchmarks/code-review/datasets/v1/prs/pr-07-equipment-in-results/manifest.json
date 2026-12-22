@@ -4,5 +4,40 @@
   "description": "Search results now include each room's equipment, in `POST /slots/search` and in what the assistant sees, so it can answer \"is there a projector?\". One eval case added.",
   "kind": "clean",
   "split": "dev",
-  "defects": []
+  "defects": [],
+  "neutral": [
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        22,
+        22
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N5, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/app/search-slots.ts",
+      "lines": [
+        55,
+        72
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N11, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        17,
+        22
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "T4, adjudications/2026-12-22.md"
+    }
+  ]
 }

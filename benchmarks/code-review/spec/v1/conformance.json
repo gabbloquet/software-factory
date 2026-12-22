@@ -108,6 +108,29 @@
       "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
     },
     {
+      "name": "à nombre d'appariements égal, la somme des distances la plus faible gagne",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "m.ts", "lines": [3, 3]}], "axis": "llmops"},
+        {"id": "D2", "locations": [{"file": "m.ts", "lines": [4, 4]}, {"file": "b.ts", "lines": [135, 135]}], "axis": "llmops"}
+      ],
+      "findings": [
+        {"file": "m.ts", "lines": [4, 4], "axis": "llmops"},
+        {"file": "b.ts", "lines": [135, 135], "axis": "llmops"},
+        {"file": "m.ts", "lines": [3, 3], "axis": "llmops"}
+      ],
+      "expected": {"findings": ["tp:D2", "duplicate", "tp:D1"], "missed": []}
+    },
+    {
+      "name": "une zone neutre limitée à un axe laisse les autres en faux positif",
+      "defects": [],
+      "neutral": [{"file": "a.ts", "lines": [20, 22], "axes": ["solid"]}],
+      "findings": [
+        {"file": "a.ts", "lines": [20, 22], "axis": "solid"},
+        {"file": "a.ts", "lines": [20, 22], "axis": "llmops"}
+      ],
+      "expected": {"findings": ["neutral", "fp"], "missed": []}
+    },
+    {
       "name": "trouvaille sur une zone neutre : ni vraie ni fausse",
       "defects": [],
       "neutral": [{"file": "a.ts", "lines": [20, 22]}],

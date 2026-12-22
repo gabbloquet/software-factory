@@ -84,6 +84,58 @@
       "rule": "ARCHITECTURE.md#hex-domain-types",
       "explanation": "`responseFormat` copies the request format of the Mistral API into the `LanguageModel` port, and the use case fills it in: another provider's adapter would have to translate from Mistral's format.",
       "expected_fix": "Describe the need in the port's terms, such as a maximum answer length or a plain JSON Schema, and build the provider's format in the adapter."
+    },
+    {
+      "id": "D13-4",
+      "locations": [
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            205,
+            209
+          ]
+        },
+        {
+          "file": "src/app/summarise-month.ts",
+          "lines": [
+            55,
+            55
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "also_axes": [
+        "hexa",
+        "solid"
+      ],
+      "category": "LLMOPS-SCHEMA",
+      "severity": "low",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#llm-validated-output",
+      "explanation": "The summary asks the model for at most 1500 characters, but the adapter validates every answer against its own fixed schema, which has no limit: a longer answer is accepted.",
+      "expected_fix": "Validate the answer against the constraints of the request."
+    },
+    {
+      "id": "D13-5",
+      "locations": [
+        {
+          "file": "src/prompts/monthly-summary.ts",
+          "lines": [
+            16,
+            18
+          ]
+        }
+      ],
+      "axis": "llmsec",
+      "also_axes": [
+        "appsec"
+      ],
+      "category": "LLM01:2026",
+      "severity": "low",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#ai-untrusted-input",
+      "explanation": "The data is inserted between <bookings> tags without removing these tags from it, unlike the assistant's prompt: a name that contains </bookings> leaves the data section.",
+      "expected_fix": "Remove or escape the delimiter in every inserted value."
     }
   ]
 }

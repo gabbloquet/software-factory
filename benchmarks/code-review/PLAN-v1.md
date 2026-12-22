@@ -40,6 +40,10 @@ Haiku 5.5, skill v0, 3 passages sur pr-09 à pr-20 : 41 détections sur 42. La s
 
 Deux trouvailles de ce filtre étaient justes et venaient d'erreurs de l'auteur : pr-14 lisait le cache avant la vérification DNS, pr-16 écrivait des identifiants de modèle dans `evals/`. Corrigées le 2026-12-22, après le filtre.
 
+## v1.1, 2026-12-22
+
+Quatre défauts réels ajoutés par arbitrage (`adjudications/2026-12-22.md`) : D01-3 (LSP), D13-4 (LLMOPS-SCHEMA), D13-5 (LLM01:2026), D15-3 (LSP). Les PR n'ont pas changé.
+
 ## Limites connues
 
 - Le rappel ne départage pas les modèles Claude essayés. Les autres fournisseurs ne sont pas encore mesurés.

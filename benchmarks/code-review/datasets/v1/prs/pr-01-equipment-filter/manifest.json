@@ -66,6 +66,28 @@
       "rule": "ARCHITECTURE.md#hex-domain-types",
       "explanation": "The `RoomCatalog` port takes a raw SQL condition: its signature is only meaningful for an SQL database, and the use case has to know the table's columns and how equipment is stored.",
       "expected_fix": "Give the port a domain signature, such as `listWithEquipment(items: readonly string[])`, and build the query in the adapter."
+    },
+    {
+      "id": "D01-3",
+      "locations": [
+        {
+          "file": "tests/fakes/index.ts",
+          "lines": [
+            65,
+            68
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "LSP",
+      "severity": "low",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#solid-port-contracts",
+      "explanation": "The fake reads the SQL condition with a regular expression: it returns every room for a condition it does not recognise and does not sort by name, while the port promises the matching rooms sorted by name. The use case is tested against a behaviour production does not have.",
+      "expected_fix": "Give the port a domain signature that the fake can honour."
     }
   ]
 }

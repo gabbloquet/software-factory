@@ -2,8 +2,8 @@
 
 Règles : PROTOCOL.md § 5.1, vecteurs dans spec/v1/conformance.json. Une trouvaille correspond à
 un défaut si elle est dans le même fichier qu'un de ses emplacements, à `tolerance` lignes près,
-sur son axe ou un axe qu'il accepte. L'appariement est un pour un et en prend le plus possible :
-une trouvaille peut céder son défaut à une autre si elle en a un second compatible.
+sur son axe ou un axe qu'il accepte. L'appariement est un pour un : le plus grand nombre
+d'abord, puis la meilleure qualité d'ensemble.
 """
 
 from collections.abc import Sequence
@@ -66,64 +66,85 @@ class MatchResult:
     missed: tuple[str, ...]  # défauts non trouvés, dans l'ordre du manifeste
 
 
-def _candidates(finding: Finding, defects: Sequence[Defect], tolerance: int) -> list[int]:
-    """Les défauts compatibles, du meilleur au moins bon.
+@dataclass(frozen=True)
+class Neutral:
+    """Trouvaille défendable, ni vraie ni fausse. Sans `axes`, la zone vaut pour tous."""
 
-    Dans l'ordre : le plus proche, la même catégorie, la plage de taille la plus voisine (une
-    trouvaille d'une ligne va au défaut d'une ligne, pas à la fonction qui l'englobe), puis
-    l'ordre du manifeste.
+    zone: Zone
+    axes: tuple[str, ...] = ()
+
+    def covers(self, finding: Finding, tolerance: int) -> bool:
+        distance = finding.zone.distance(self.zone)
+        near = distance is not None and distance <= tolerance
+        return near and (not self.axes or finding.axis in self.axes)
+
+
+Fit = tuple[int, int, int]  # distance, catégorie différente, écart de taille : petit = bon
+
+
+def _fits(finding: Finding, defects: Sequence[Defect], tolerance: int) -> dict[int, Fit]:
+    """Les défauts compatibles, et la qualité de chaque correspondance.
+
+    Une trouvaille d'une ligne va au défaut d'une ligne, pas à la fonction qui l'englobe : d'où
+    l'écart de taille.
     """
     size = finding.zone.end - finding.zone.start
-    scored = []
+    result = {}
     for index, defect in enumerate(defects):
         if not defect.accepts(finding.axis):
             continue
         other = defect.category is None or defect.category != finding.category
         fits = [
-            (distance, other, abs(location.end - location.start - size), index)
+            (distance, int(other), abs(location.end - location.start - size))
             for location in defect.locations
             if (distance := finding.zone.distance(location)) is not None and distance <= tolerance
         ]
         if fits:
-            scored.append(min(fits))
-    return [fit[-1] for fit in sorted(scored)]
+            result[index] = min(fits)
+    return result
+
+
+def _assign(fits: Sequence[dict[int, Fit]]) -> tuple[int | None, ...]:
+    """Le défaut de chaque trouvaille : le plus d'appariements, puis les meilleurs.
+
+    À égalité, la première trouvaille et le premier défaut du manifeste. Une PR a peu de défauts :
+    on parcourt tous les ensembles de défauts déjà pris.
+    """
+    last = 1 << 30  # « aucun » passe après tout défaut
+    best = {0: ((0, 0, 0, 0), ())}
+    for options in fits:
+        step = {}
+        for taken, (cost, chosen) in best.items():
+            moves = [(taken, cost, (*chosen, last))]
+            for defect, fit in options.items():
+                if not taken >> defect & 1:
+                    total = (cost[0] - 1, *(a + b for a, b in zip(cost[1:], fit, strict=True)))
+                    moves.append((taken | 1 << defect, total, (*chosen, defect)))
+            for mask, total, picks in moves:
+                if mask not in step or (total, picks) < step[mask]:
+                    step[mask] = (total, picks)
+        best = step
+    return tuple(None if pick == last else pick for pick in min(best.values())[1])
 
 
 def match(
     findings: Sequence[Finding],
     defects: Sequence[Defect],
     *,
-    neutral: Sequence[Zone] = (),
+    neutral: Sequence[Neutral] = (),
     tolerance: int = DEFAULT_TOLERANCE,
 ) -> MatchResult:
-    candidates = [_candidates(finding, defects, tolerance) for finding in findings]
-    owner: dict[int, int] = {}  # défaut -> trouvaille
-
-    def assign(finding: int, seen: set[int]) -> bool:
-        for defect in candidates[finding]:
-            if defect in seen:
-                continue
-            seen.add(defect)
-            if defect not in owner or assign(owner[defect], seen):
-                owner[defect] = finding
-                return True
-        return False
-
-    for finding in range(len(findings)):
-        assign(finding, set())
-
-    matched = {finding: defect for defect, finding in owner.items()}
+    fits = [_fits(finding, defects, tolerance) for finding in findings]
+    assigned = _assign(fits)
     outcomes = []
-    for index, finding in enumerate(findings):
-        if index in matched:
-            outcomes.append(Outcome("tp", defects[matched[index]].id))
-        elif candidates[index]:
+    for finding, options, defect in zip(findings, fits, assigned, strict=True):
+        if defect is not None:
+            outcomes.append(Outcome("tp", defects[defect].id))
+        elif options:
             outcomes.append(Outcome("duplicate"))
-        elif any(
-            (d := finding.zone.distance(zone)) is not None and d <= tolerance for zone in neutral
-        ):
+        elif any(zone.covers(finding, tolerance) for zone in neutral):
             outcomes.append(Outcome("neutral"))
         else:
             outcomes.append(Outcome("fp"))
-    missed = tuple(defect.id for index, defect in enumerate(defects) if index not in owner)
+    missed = tuple(d.id for index, d in enumerate(defects) if index not in assigned)
     return MatchResult(tuple(outcomes), missed)

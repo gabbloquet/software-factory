@@ -85,5 +85,18 @@
       "explanation": "`domain/policy.ts` imports the `BookingReader` port and reads bookings itself: the domain now depends on ports/ and triggers input and output.",
       "expected_fix": "Load the bookings in the use case and pass them to the domain as values."
     }
+  ],
+  "neutral": [
+    {
+      "file": "tests/app/booking.test.ts",
+      "lines": [
+        80,
+        80
+      ],
+      "axes": [
+        "solid"
+      ],
+      "reason": "N2, adjudications/2026-12-22.md"
+    }
   ]
 }

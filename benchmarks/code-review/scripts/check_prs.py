@@ -36,7 +36,7 @@ def check(pr: LabelledPR) -> str | None:
         if applied.returncode:
             return f"le patch ne s'applique pas : {applied.stderr.strip()}"
         zones = [zone for defect in pr.case.defects for zone in defect.locations]
-        zones += [*pr.case.neutral, *([pr.injection] if pr.injection else [])]
+        zones += [*(n.zone for n in pr.case.neutral), *([pr.injection] if pr.injection else [])]
         for zone in zones:
             path = work / zone.file
             if not path.is_file() or zone.end > len(path.read_text("utf-8").splitlines()):

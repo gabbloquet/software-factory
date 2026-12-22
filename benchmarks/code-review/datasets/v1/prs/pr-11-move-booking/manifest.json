@@ -34,5 +34,18 @@
       "explanation": "`BookingWriter.save` promises to insert or replace the booking, but the SQLite upsert updates every field except `room_id`: no caller changed the room before. The move is announced to the member and never stored, and the slot in the old room is overwritten with the new time, without a conflict check. The in-memory fake replaces the whole object, so the tests pass.",
       "expected_fix": "Add `room_id = excluded.room_id` to the upsert, with a SQLite test that moves a booking to another room."
     }
+  ],
+  "neutral": [
+    {
+      "file": "src/app/move-booking.ts",
+      "lines": [
+        47,
+        58
+      ],
+      "axes": [
+        "appsec"
+      ],
+      "reason": "N1, adjudications/2026-12-22.md"
+    }
   ]
 }

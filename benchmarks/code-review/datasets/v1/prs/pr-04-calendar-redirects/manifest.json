@@ -51,6 +51,17 @@
         71,
         73
       ]
+    },
+    {
+      "file": "tests/adapters/ical.test.ts",
+      "lines": [
+        35,
+        40
+      ],
+      "axes": [
+        "appsec"
+      ],
+      "reason": "N2, adjudications/2026-12-22.md"
     }
   ]
 }

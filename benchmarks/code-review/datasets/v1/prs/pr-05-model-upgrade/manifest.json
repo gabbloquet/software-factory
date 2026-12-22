@@ -76,6 +76,13 @@
             8,
             9
           ]
+        },
+        {
+          "file": "evals/booking-assistant.json",
+          "lines": [
+            1,
+            36
+          ]
         }
       ],
       "axis": "llmops",
@@ -85,6 +92,19 @@
       "rule": "ARCHITECTURE.md#llm-evaluations",
       "explanation": "The model changes and the prompt gains a behaviour (proposing another day or room), but evals/ is untouched: no case shows the new behaviour, and the file still targets version 1.",
       "expected_fix": "Add at least one case where the requested slot is taken, and update the version in evals/."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "tests/adapters/mistral.test.ts",
+      "lines": [
+        115,
+        128
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N2, adjudications/2026-12-22.md"
     }
   ]
 }

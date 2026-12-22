@@ -34,5 +34,29 @@
       "explanation": "The purpose is free text written by any member. It now reaches the model through a tool result, for every other member who asks about bookings, and nothing marks it as data: the system prompt only declares the text between <request> tags as untrusted. A member can store instructions that act on a colleague's session.",
       "expected_fix": "Mark the purpose as untrusted data in the tool result and extend the prompt's rule to tool results, in a new prompt version with an eval case."
     }
+  ],
+  "neutral": [
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        37,
+        37
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N5, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        27,
+        27
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N11, adjudications/2026-12-22.md"
+    }
   ]
 }

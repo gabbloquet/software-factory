@@ -127,10 +127,12 @@ def show(args: argparse.Namespace) -> int:
 def compare(args: argparse.Namespace) -> int:
     dataset = load()
     cases = [pr.case for pr in dataset.prs]
+    versions = json.loads((ROOT / "datasets" / "versions.json").read_text(encoding="utf-8"))
+    accepted = {dataset.fingerprint} | {v["empreinte"] for v in versions["même entrée que"]}
     runs = []
     for path in args.runs:
         records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        if any(record["dataset"] != dataset.fingerprint for record in records):
+        if any(record["dataset"] not in accepted for record in records):
             print(f"refusé : {path.name} porte sur une autre version du jeu", file=sys.stderr)
             return 2
         runs.append((records[0]["model"], records, [to_review(record) for record in records]))

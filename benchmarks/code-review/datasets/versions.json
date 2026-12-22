@@ -1,0 +1,10 @@
+{
+  "version": "1.1",
+  "même entrée que": [
+    {
+      "version": "1.0",
+      "empreinte": "ccc2f64a59043545e9005b4f36432fdcb50bc10389d1c0dae0d344f0796b7a96"
+    }
+  ],
+  "note": "Seule la vérité terrain a changé : les réponses enregistrées sur ces versions se renotent. Vider la liste dès qu'un diff, un titre, une description ou le dépôt synthétique change."
+}

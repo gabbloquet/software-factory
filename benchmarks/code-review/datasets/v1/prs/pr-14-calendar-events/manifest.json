@@ -78,6 +78,28 @@
         68,
         70
       ]
+    },
+    {
+      "file": "src/adapters/calendar/ical.ts",
+      "lines": [
+        135,
+        138
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N8, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        136,
+        145
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N8, adjudications/2026-12-22.md"
     }
   ]
 }

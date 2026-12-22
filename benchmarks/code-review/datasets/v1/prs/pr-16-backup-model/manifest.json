@@ -72,5 +72,41 @@
       "explanation": "The provider's raw answer is now in the message of the `UpstreamError`, and the HTTP adapter sends the message of every `DomainError` to the client: internal details of the provider or of our request (account, model, parts of the prompt) reach the member.",
       "expected_fix": "Log the detail and keep a generic message in the error."
     }
+  ],
+  "neutral": [
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        24,
+        29
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N4, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        23,
+        29
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N9, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/adapters/llm/mistral.ts",
+      "lines": [
+        103,
+        162
+      ],
+      "axes": [
+        "appsec",
+        "llmops"
+      ],
+      "reason": "N10, adjudications/2026-12-22.md"
+    }
   ]
 }

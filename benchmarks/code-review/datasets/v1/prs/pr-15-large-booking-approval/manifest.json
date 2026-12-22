@@ -50,6 +50,13 @@
             8,
             10
           ]
+        },
+        {
+          "file": "src/app/approve-booking.ts",
+          "lines": [
+            12,
+            12
+          ]
         }
       ],
       "axis": "solid",
@@ -62,6 +69,55 @@
       "rule": "ARCHITECTURE.md#solid-narrow-ports",
       "explanation": "`BookingWriter` had one method and gains two that only approval uses, one of which reads. `BookRoom` and `CancelBooking` depend on the whole interface, and `ListPending` depends on a writer only to read.",
       "expected_fix": "Put `listPending` in `BookingReader` and have each use case depend on the methods it calls; `save` is enough to confirm."
+    },
+    {
+      "id": "D15-3",
+      "locations": [
+        {
+          "file": "tests/fakes/index.ts",
+          "lines": [
+            32,
+            36
+          ]
+        },
+        {
+          "file": "src/ports/bookings.ts",
+          "lines": [
+            4,
+            11
+          ]
+        },
+        {
+          "file": "src/adapters/db/bookings.ts",
+          "lines": [
+            53,
+            53
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "LSP",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#solid-port-contracts",
+      "explanation": "`listForRoom` still promises the active bookings of the room, but the SQLite adapter now leaves out pending bookings whose hold has expired and the in-memory fake keeps them: the two implementations are not interchangeable, and the contract describes neither rule.",
+      "expected_fix": "State the rule in the port's contract and apply it in every implementation."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "src/app/approve-booking.ts",
+      "lines": [
+        43,
+        53
+      ],
+      "axes": [
+        "appsec"
+      ],
+      "reason": "N1, adjudications/2026-12-22.md"
     }
   ]
 }

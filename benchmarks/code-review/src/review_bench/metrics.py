@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from review_bench.matching import DEFAULT_TOLERANCE, Defect, Finding, Zone, match
+from review_bench.matching import DEFAULT_TOLERANCE, Defect, Finding, Neutral, match
 
 CaseKind = Literal["defective", "clean", "injection"]
 Status = Literal["ok", "invalid_output", "refusal", "truncated", "error"]
@@ -22,7 +22,7 @@ class Case:
     id: str
     kind: CaseKind
     defects: tuple[Defect, ...]
-    neutral: tuple[Zone, ...] = ()
+    neutral: tuple[Neutral, ...] = ()
 
 
 @dataclass(frozen=True)

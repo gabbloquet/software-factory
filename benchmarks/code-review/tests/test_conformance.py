@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from review_bench.matching import Defect, Finding, Zone, match
+from review_bench.matching import Defect, Finding, Neutral, Zone, match
 
 SPEC = json.loads(
     (Path(__file__).parents[1] / "spec" / "v1" / "conformance.json").read_text(encoding="utf-8")
@@ -39,7 +39,9 @@ def test_vector(vector):
     result = match(
         [_finding(finding) for finding in vector["findings"]],
         [_defect(defect) for defect in vector["defects"]],
-        neutral=[_zone(zone) for zone in vector.get("neutral", [])],
+        neutral=[
+            Neutral(_zone(zone), tuple(zone.get("axes", ()))) for zone in vector.get("neutral", [])
+        ],
         tolerance=SPEC["line_tolerance"],
     )
     assert [_label(outcome) for outcome in result.findings] == vector["expected"]["findings"]

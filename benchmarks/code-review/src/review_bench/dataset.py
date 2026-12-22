@@ -17,7 +17,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from review_bench.diff import added_lines
-from review_bench.matching import Defect, Zone
+from review_bench.matching import Defect, Neutral, Zone
 from review_bench.metrics import Case
 
 SCHEMA_PATH = Path(__file__).parents[2] / "spec" / "v1" / "manifest.schema.json"
@@ -180,7 +180,9 @@ def load_dataset(dataset_dir: Path, fixture_dir: Path) -> Dataset:
             )
             for d in manifest["defects"]
         )
-        neutral = tuple(_zone(z) for z in manifest.get("neutral", []))
+        neutral = tuple(
+            Neutral(_zone(z), tuple(z.get("axes", ()))) for z in manifest.get("neutral", [])
+        )
         prs.append(
             LabelledPR(
                 view=PullRequest(manifest["id"], manifest["title"], manifest["description"], diff),

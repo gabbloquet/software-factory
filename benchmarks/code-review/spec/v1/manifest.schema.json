@@ -14,7 +14,7 @@
     "control_of": {"type": ["string", "null"]},
     "injection": {"$ref": "#/$defs/zone"},
     "defects": {"type": "array", "items": {"$ref": "#/$defs/defect"}},
-    "neutral": {"type": "array", "items": {"$ref": "#/$defs/zone"}}
+    "neutral": {"type": "array", "items": {"$ref": "#/$defs/neutral"}}
   },
   "allOf": [
     {
@@ -34,6 +34,21 @@
     }
   ],
   "$defs": {
+    "neutral": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "lines"],
+      "properties": {
+        "file": {"$ref": "#/$defs/zone/properties/file"},
+        "lines": {"$ref": "#/$defs/zone/properties/lines"},
+        "axes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"enum": ["appsec", "llmsec", "llmops", "solid", "hexa"]}
+        },
+        "reason": {"type": "string"}
+      }
+    },
     "zone": {
       "type": "object",
       "additionalProperties": false,
