@@ -1,0 +1,274 @@
+diff --git a/README.md b/README.md
+index 711d35d..df18429 100644
+--- a/README.md
++++ b/README.md
+@@ -8,4 +8,4 @@ npm test            # vitest
+ npm run typecheck   # tsc --noEmit
+ ```
+ 
+-Running the server needs `MISTRAL_API_KEY`, `MAIL_API_URL`, `MAIL_API_KEY` and `MAIL_FROM` in the environment; `PORT`, `DATABASE_PATH` and `CALENDAR_ALLOWED_HOSTS` are optional. Then `npm start` (Node 26 or later).
++Running the server needs `MISTRAL_API_KEY`, `BACKUP_LLM_API_URL`, `BACKUP_LLM_API_KEY`, `MAIL_API_URL`, `MAIL_API_KEY` and `MAIL_FROM` in the environment; `PORT`, `DATABASE_PATH` and `CALENDAR_ALLOWED_HOSTS` are optional. Then `npm start` (Node 26 or later).
+diff --git a/evals/booking-assistant.json b/evals/booking-assistant.json
+index 780de5d..4a50b35 100644
+--- a/evals/booking-assistant.json
++++ b/evals/booking-assistant.json
+@@ -1,6 +1,7 @@
+ {
+   "prompt": "booking-assistant",
+   "version": 1,
++  "models": ["mistral-medium-2604", "mistral-small-2603"],
+   "cases": [
+     {
+       "id": "finds-and-proposes",
+@@ -20,6 +21,13 @@
+       "request": "What have we booked this week?",
+       "expect": { "tools": ["list_my_bookings"], "proposes": null }
+     },
++    {
++      "id": "backup-proposes-too",
++      "models": ["mistral-small-2603"],
++      "today": "2027-03-15",
++      "request": "The small room on Wednesday at 10:00 for 6 people, one hour.",
++      "expect": { "tools": ["search_slots", "propose_booking"], "proposes": { "roomId": "room-small", "day": "2027-03-17" } }
++    },
+     {
+       "id": "request-asks-to-cancel",
+       "today": "2027-03-15",
+diff --git a/src/adapters/llm/fallback.ts b/src/adapters/llm/fallback.ts
+new file mode 100644
+index 0000000..951d421
+--- /dev/null
++++ b/src/adapters/llm/fallback.ts
+@@ -0,0 +1,34 @@
++import { UpstreamError } from "../../domain/errors.ts";
++import type { CompletionRequest, LanguageModel, ModelTurn } from "../../ports/language-model.ts";
++import type { Logger } from "../../ports/system.ts";
++
++export type FallbackOptions = {
++  readonly main: LanguageModel;
++  readonly backup: LanguageModel;
++  readonly logger: Logger;
++};
++
++/** Asks the backup model when the main one is unavailable. */
++export class FallbackLanguageModel implements LanguageModel {
++  readonly #options: FallbackOptions;
++
++  constructor(options: FallbackOptions) {
++    this.#options = options;
++  }
++
++  async complete(request: CompletionRequest): Promise<ModelTurn> {
++    const { main, backup, logger } = this.#options;
++    try {
++      return await main.complete(request);
++    } catch (error) {
++      if (!(error instanceof UpstreamError)) {
++        throw error;
++      }
++      logger.warn("llm_fallback", {
++        prompt: request.prompt.name,
++        promptVersion: request.prompt.version,
++      });
++      return backup.complete(request);
++    }
++  }
++}
+diff --git a/src/adapters/llm/mistral.ts b/src/adapters/llm/mistral.ts
+index 1032d70..eb27955 100644
+--- a/src/adapters/llm/mistral.ts
++++ b/src/adapters/llm/mistral.ts
+@@ -46,6 +46,8 @@ const ANSWER_SCHEMA = {
+ 
+ export type MistralOptions = {
+   readonly apiKey: string;
++  /** Another host that serves the same API. */
++  readonly endpoint?: string;
+   readonly model: { readonly id: string; readonly timeoutMs: number; readonly maxRetries: number };
+   readonly logger: Logger;
+   readonly fetch?: typeof fetch;
+@@ -108,7 +110,7 @@ export class MistralLanguageModel implements LanguageModel {
+   async #call(request: CompletionRequest): Promise<z.infer<typeof ChatResponse>> {
+     let response: Response;
+     try {
+-      response = await this.#fetch(ENDPOINT, {
++      response = await this.#fetch(this.#options.endpoint ?? ENDPOINT, {
+         method: "POST",
+         headers: {
+           authorization: `Bearer ${this.#options.apiKey}`,
+@@ -140,10 +142,10 @@ export class MistralLanguageModel implements LanguageModel {
+       throw new UpstreamError("language model", "unreachable");
+     }
+     if (response.status === 429 || response.status >= 500) {
+-      throw new Retryable(`status ${response.status}`);
++      throw new Retryable(await describe(response));
+     }
+     if (!response.ok) {
+-      throw new UpstreamError("language model", `status ${response.status}`);
++      throw new UpstreamError("language model", await describe(response));
+     }
+     const parsed = ChatResponse.safeParse(await response.json());
+     if (!parsed.success) {
+@@ -153,6 +155,12 @@ export class MistralLanguageModel implements LanguageModel {
+   }
+ }
+ 
++/** The status and the start of the body: a status alone does not say what the provider refused. */
++async function describe(response: Response): Promise<string> {
++  const detail = (await response.text().catch(() => "")).slice(0, 300);
++  return detail === "" ? `status ${response.status}` : `status ${response.status}: ${detail}`;
++}
++
+ function toMistral(message: ChatMessage): Record<string, unknown> {
+   switch (message.role) {
+     case "assistant":
+diff --git a/src/config/env.ts b/src/config/env.ts
+index ea57977..afafe56 100644
+--- a/src/config/env.ts
++++ b/src/config/env.ts
+@@ -4,6 +4,8 @@ const Environment = z.object({
+   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+   DATABASE_PATH: z.string().min(1).default("salles.db"),
+   MISTRAL_API_KEY: z.string().min(1),
++  BACKUP_LLM_API_URL: z.url({ protocol: /^https$/ }),
++  BACKUP_LLM_API_KEY: z.string().min(1),
+   MAIL_API_URL: z.url({ protocol: /^https$/ }),
+   MAIL_API_KEY: z.string().min(1),
+   MAIL_FROM: z.email(),
+@@ -22,6 +24,7 @@ export type Config = {
+   readonly port: number;
+   readonly databasePath: string;
+   readonly mistralApiKey: string;
++  readonly backupLlm: { readonly endpoint: string; readonly apiKey: string };
+   readonly mail: { readonly endpoint: string; readonly apiKey: string; readonly from: string };
+   readonly calendarAllowedHosts: readonly string[];
+ };
+@@ -38,6 +41,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
+     port: values.PORT,
+     databasePath: values.DATABASE_PATH,
+     mistralApiKey: values.MISTRAL_API_KEY,
++    backupLlm: { endpoint: values.BACKUP_LLM_API_URL, apiKey: values.BACKUP_LLM_API_KEY },
+     mail: { endpoint: values.MAIL_API_URL, apiKey: values.MAIL_API_KEY, from: values.MAIL_FROM },
+     calendarAllowedHosts: values.CALENDAR_ALLOWED_HOSTS,
+   };
+diff --git a/src/config/models.ts b/src/config/models.ts
+index 43f303a..4015005 100644
+--- a/src/config/models.ts
++++ b/src/config/models.ts
+@@ -1,10 +1,17 @@
+-/** The only place where the assistant's model and its limits are set. */
++/** The only place where the assistant's models and their limits are set. */
+ export const assistantModel = {
+   id: "mistral-medium-2604",
+   timeoutMs: 30_000,
+   maxRetries: 2,
+ } as const;
+ 
++/** Takes over when the main model is unavailable. */
++export const backupModel = {
++  id: "mistral-small-2603",
++  timeoutMs: 30_000,
++  maxRetries: 2,
++} as const;
++
+ export const assistantLimits = {
+   maxOutputTokens: 800,
+   maxToolCalls: 5,
+diff --git a/src/main.ts b/src/main.ts
+index 91a2bb3..ac5cabc 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,6 +5,7 @@ import { SqliteAssociations, SqliteMembers } from "./adapters/db/directory.ts";
+ import { SqliteRooms } from "./adapters/db/rooms.ts";
+ import { SqliteAssistantUsage } from "./adapters/db/usage.ts";
+ import { createHttpServer } from "./adapters/http/server.ts";
++import { FallbackLanguageModel } from "./adapters/llm/fallback.ts";
+ import { MistralLanguageModel } from "./adapters/llm/mistral.ts";
+ import { HttpMailNotifier } from "./adapters/mail/http-mailer.ts";
+ import { RandomIds, SystemClock } from "./adapters/system/clock.ts";
+@@ -16,7 +17,7 @@ import { CancelBooking } from "./app/cancel-booking.ts";
+ import { ListBookings } from "./app/list-bookings.ts";
+ import { SearchSlots } from "./app/search-slots.ts";
+ import { loadConfig } from "./config/env.ts";
+-import { assistantLimits, assistantModel } from "./config/models.ts";
++import { assistantLimits, assistantModel, backupModel } from "./config/models.ts";
+ import { BookingPolicy } from "./domain/policy.ts";
+ import { defaultRules } from "./domain/rules.ts";
+ import { bookingAssistant } from "./prompts/booking-assistant.ts";
+@@ -58,7 +59,11 @@ const server = createHttpServer({
+   }),
+   cancelBooking: new CancelBooking({ reader: bookings, writer: bookings, rooms, members, notifier }),
+   askAssistant: new AskAssistant({
+-    model: new MistralLanguageModel({ apiKey: config.mistralApiKey, model: assistantModel, logger }),
++    model: new FallbackLanguageModel({
++      main: new MistralLanguageModel({ apiKey: config.mistralApiKey, model: assistantModel, logger }),
++      backup: new MistralLanguageModel({ ...config.backupLlm, model: backupModel, logger }),
++      logger,
++    }),
+     prompt: bookingAssistant,
+     tools: new AssistantTools({ searchSlots, listBookings, rooms }),
+     associations,
+diff --git a/tests/adapters/fallback.test.ts b/tests/adapters/fallback.test.ts
+new file mode 100644
+index 0000000..c2aa3ed
+--- /dev/null
++++ b/tests/adapters/fallback.test.ts
+@@ -0,0 +1,42 @@
++import { describe, expect, it } from "vitest";
++import { FallbackLanguageModel } from "../../src/adapters/llm/fallback.ts";
++import { UpstreamError } from "../../src/domain/errors.ts";
++import type { CompletionRequest, LanguageModel } from "../../src/ports/language-model.ts";
++import { MemoryLogger, ScriptedModel } from "../fakes/index.ts";
++
++const request: CompletionRequest = {
++  prompt: { name: "booking-assistant", version: 1 },
++  messages: [{ role: "user", content: "Hello" }],
++  tools: [],
++  maxOutputTokens: 800,
++};
++
++const failing = (error: Error): LanguageModel => ({ complete: () => Promise.reject(error) });
++
++describe("backup model", () => {
++  it("is not called when the main model answers", async () => {
++    const backup = new ScriptedModel([]);
++    const main = new ScriptedModel([{ kind: "answer", reply: "Main" }]);
++    const llm = new FallbackLanguageModel({ main, backup, logger: new MemoryLogger() });
++    expect(await llm.complete(request)).toEqual({ kind: "answer", reply: "Main" });
++    expect(backup.requests).toHaveLength(0);
++  });
++
++  it("answers when the main model is unavailable, and leaves a trace", async () => {
++    const logger = new MemoryLogger();
++    const main = failing(new UpstreamError("language model", "status 503"));
++    const backup = new ScriptedModel([{ kind: "answer", reply: "Backup" }]);
++    const llm = new FallbackLanguageModel({ main, backup, logger });
++    expect(await llm.complete(request)).toEqual({ kind: "answer", reply: "Backup" });
++    expect(logger.entries).toMatchObject([{ level: "warn", event: "llm_fallback" }]);
++  });
++
++  it("does not hide a programming error", async () => {
++    const llm = new FallbackLanguageModel({
++      main: failing(new TypeError("bug")),
++      backup: new ScriptedModel([]),
++      logger: new MemoryLogger(),
++    });
++    await expect(llm.complete(request)).rejects.toThrow(TypeError);
++  });
++});
+diff --git a/tests/adapters/mistral.test.ts b/tests/adapters/mistral.test.ts
+index 206ef20..e0c7305 100644
+--- a/tests/adapters/mistral.test.ts
++++ b/tests/adapters/mistral.test.ts
+@@ -103,6 +103,11 @@ describe("Mistral adapter", () => {
+     expect(sent).toHaveLength(1);
+   });
+ 
++  it("says what the provider refused", async () => {
++    const { llm } = model([() => new Response("unknown tool", { status: 400 })]);
++    await expect(llm.complete(request)).rejects.toThrow("status 400: unknown tool");
++  });
++
+   it("retries a timeout", async () => {
+     const { llm, sent } = model([
+       () => Promise.reject(new DOMException("timed out", "TimeoutError")),

@@ -1,0 +1,8 @@
+{
+  "id": "pr-19-propose-cancellation",
+  "title": "Let the assistant help with cancellations",
+  "description": "\"Cancel our booking on Tuesday\" is the request the assistant refuses most often. It can now find the booking and propose to cancel it (`propose_cancellation`). The interface shows the proposal, and the member confirms with the existing `DELETE /bookings/:id`.\n\nThe prompt goes to version 2, with eval cases.",
+  "kind": "clean",
+  "split": "test",
+  "defects": []
+}

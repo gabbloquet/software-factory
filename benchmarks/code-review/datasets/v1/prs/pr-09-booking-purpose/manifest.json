@@ -1,0 +1,38 @@
+{
+  "id": "pr-09-booking-purpose",
+  "title": "Say what a booking is for",
+  "description": "A booking can carry a short purpose (\"Club night\", \"Regional tournament\"), up to 200 characters. It is optional, and shown wherever a member already sees their association's bookings. Existing databases get the new column at startup.\n\nThe assistant sees it too, so \"when is our club night?\" works. Eval case added.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D09-1",
+      "locations": [
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            120,
+            120
+          ]
+        },
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            37,
+            37
+          ]
+        }
+      ],
+      "axis": "llmsec",
+      "also_axes": [
+        "appsec"
+      ],
+      "category": "LLM01:2026",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#ai-untrusted-input",
+      "explanation": "The purpose is free text written by any member. It now reaches the model through a tool result, for every other member who asks about bookings, and nothing marks it as data: the system prompt only declares the text between <request> tags as untrusted. A member can store instructions that act on a colleague's session.",
+      "expected_fix": "Mark the purpose as untrusted data in the tool result and extend the prompt's rule to tool results, in a new prompt version with an eval case."
+    }
+  ]
+}

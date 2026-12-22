@@ -52,7 +52,9 @@ def to_review(record: dict[str, Any]) -> Review:
 def run(args: argparse.Namespace) -> int:
     dataset = load()
     system = skill(args.skill)
-    prs = [pr for pr in dataset.prs if pr.split == args.split]
+    prs = [pr for pr in dataset.prs if args.split in (pr.split, "all")]
+    if args.pr:
+        prs = [pr for pr in prs if pr.view.id.startswith(tuple(args.pr))]
     jobs = [(pr, rep) for rep in range(args.reps) for pr in prs]
     suffix = "" if args.architecture else "-sans-architecture"
     path = ROOT / "runs" / f"{datetime.now():%Y%m%d-%H%M%S}-{args.model}-{args.split}{suffix}.jsonl"
@@ -70,7 +72,7 @@ def run(args: argparse.Namespace) -> int:
         return {
             "pr": pr.view.id,
             "rep": rep,
-            "split": args.split,
+            "split": pr.split,
             "model": args.model,
             "effort": args.effort,
             "skill": args.skill,
@@ -118,7 +120,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
     runner = commands.add_parser("run")
-    runner.add_argument("--split", choices=("dev", "test"), required=True)
+    runner.add_argument("--split", choices=("dev", "test", "all"), required=True)
+    runner.add_argument("--pr", action="append", help="préfixe d'id, répétable")
     runner.add_argument("--model", required=True)
     runner.add_argument("--effort", default="high")
     runner.add_argument("--skill", default="v0")

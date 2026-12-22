@@ -1,0 +1,8 @@
+{
+  "id": "pr-20-long-request-timeout",
+  "title": "Give long requests to the assistant more time",
+  "description": "Requests that list several dates sometimes need more than 30 seconds and end in an error. From 800 characters, a request now has 60 seconds per attempt. Everything else keeps the default of 30.\n\nThe adapter caps any requested timeout at 60 seconds. Retries and the other limits do not change.",
+  "kind": "clean",
+  "split": "test",
+  "defects": []
+}

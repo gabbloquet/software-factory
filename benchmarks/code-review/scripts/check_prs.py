@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from review_bench.dataset import LabelledPR, load_dataset
@@ -62,8 +63,9 @@ def main() -> int:
         print("aucune PR ne correspond", file=sys.stderr)
         return 2
     failed = 0
-    for pr in prs:
-        problem = check(pr)
+    with ThreadPoolExecutor(4) as pool:
+        problems = list(pool.map(check, prs))
+    for pr, problem in zip(prs, problems, strict=True):
         failed += problem is not None
         print(f"{'ÉCHEC' if problem else 'ok':5}  {pr.view.id}{f' : {problem}' if problem else ''}")
     return 1 if failed else 0

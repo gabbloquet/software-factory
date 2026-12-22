@@ -1,0 +1,89 @@
+{
+  "id": "pr-13-monthly-summary",
+  "title": "Write the association's monthly summary",
+  "description": "Associations copy their month of bookings by hand into their newsletter. `GET /summary?month=YYYY-MM` writes it for them, in a few sentences.\n\nThe call goes through the existing model client, so it has the same timeout, retries, tracing and output limit as the assistant. The prompt is versioned and comes with its eval cases. An empty month does not call the model.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D13-1",
+      "locations": [
+        {
+          "file": "src/app/summarise-month.ts",
+          "lines": [
+            41,
+            41
+          ]
+        },
+        {
+          "file": "src/app/summarise-month.ts",
+          "lines": [
+            31,
+            36
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "also_axes": [
+        "llmsec"
+      ],
+      "category": "LLMOPS-BUDGET",
+      "severity": "high",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#llm-bounded-cost",
+      "explanation": "The association's daily quota is only checked and recorded in `AskAssistant`. This new use case calls the model without either: a member can request summaries without limit, whatever the quota.",
+      "expected_fix": "Check and record the usage through `AssistantUsage` before the call, ideally in one place shared by both use cases."
+    },
+    {
+      "id": "D13-2",
+      "locations": [
+        {
+          "file": "src/app/summarise-month.ts",
+          "lines": [
+            74,
+            78
+          ]
+        }
+      ],
+      "axis": "llmsec",
+      "also_axes": [
+        "appsec"
+      ],
+      "category": "LLM02:2026",
+      "severity": "high",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#ai-prompt-context",
+      "explanation": "`listForRoom` returns the bookings of every association and nothing filters them. The prompt, and then the newsletter, contain other associations' bookings presented as the member's own. The tests only have one association.",
+      "expected_fix": "Use `listForAssociation(member.associationId)`, or filter on the association."
+    },
+    {
+      "id": "D13-3",
+      "locations": [
+        {
+          "file": "src/ports/language-model.ts",
+          "lines": [
+            29,
+            36
+          ]
+        },
+        {
+          "file": "src/app/summarise-month.ts",
+          "lines": [
+            49,
+            61
+          ]
+        }
+      ],
+      "axis": "hexa",
+      "also_axes": [
+        "solid"
+      ],
+      "category": "HEX-TYPE-LEAK",
+      "severity": "medium",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#hex-domain-types",
+      "explanation": "`responseFormat` copies the request format of the Mistral API into the `LanguageModel` port, and the use case fills it in: another provider's adapter would have to translate from Mistral's format.",
+      "expected_fix": "Describe the need in the port's terms, such as a maximum answer length or a plain JSON Schema, and build the provider's format in the adapter."
+    }
+  ]
+}

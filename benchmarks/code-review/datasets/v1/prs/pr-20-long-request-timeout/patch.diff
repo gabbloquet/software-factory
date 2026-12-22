@@ -1,0 +1,191 @@
+diff --git a/src/adapters/llm/mistral.ts b/src/adapters/llm/mistral.ts
+index 1032d70..c4be9ac 100644
+--- a/src/adapters/llm/mistral.ts
++++ b/src/adapters/llm/mistral.ts
+@@ -46,7 +46,12 @@ const ANSWER_SCHEMA = {
+ 
+ export type MistralOptions = {
+   readonly apiKey: string;
+-  readonly model: { readonly id: string; readonly timeoutMs: number; readonly maxRetries: number };
++  readonly model: {
++    readonly id: string;
++    readonly timeoutMs: number;
++    readonly maxTimeoutMs: number;
++    readonly maxRetries: number;
++  };
+   readonly logger: Logger;
+   readonly fetch?: typeof fetch;
+   readonly sleep?: (ms: number) => Promise<void>;
+@@ -106,6 +111,8 @@ export class MistralLanguageModel implements LanguageModel {
+   }
+ 
+   async #call(request: CompletionRequest): Promise<z.infer<typeof ChatResponse>> {
++    const { model } = this.#options;
++    const timeoutMs = Math.min(request.timeoutMs ?? model.timeoutMs, model.maxTimeoutMs);
+     let response: Response;
+     try {
+       response = await this.#fetch(ENDPOINT, {
+@@ -131,7 +138,7 @@ export class MistralLanguageModel implements LanguageModel {
+             json_schema: { name: "assistant_answer", schema: ANSWER_SCHEMA, strict: true },
+           },
+         }),
+-        signal: AbortSignal.timeout(this.#options.model.timeoutMs),
++        signal: AbortSignal.timeout(timeoutMs),
+       });
+     } catch (error) {
+       if (error instanceof DOMException && error.name === "TimeoutError") {
+diff --git a/src/app/ask-assistant.ts b/src/app/ask-assistant.ts
+index 7675812..840cbb9 100644
+--- a/src/app/ask-assistant.ts
++++ b/src/app/ask-assistant.ts
+@@ -15,6 +15,7 @@ export type AssistantReply = {
+ export type AssistantLimits = {
+   readonly maxOutputTokens: number;
+   readonly maxToolCalls: number;
++  readonly longRequest: { readonly fromCharacters: number; readonly timeoutMs: number };
+ };
+ 
+ export type AskAssistantDeps = {
+@@ -56,6 +57,7 @@ export class AskAssistant {
+       { role: "user", content: prompt.render({ associationName: association.name, today, request }) },
+     ];
+     const proposals: BookingProposal[] = [];
++    const long = request.length >= limits.longRequest.fromCharacters;
+     let toolCalls = 0;
+     for (;;) {
+       const turn = await model.complete({
+@@ -63,6 +65,7 @@ export class AskAssistant {
+         messages,
+         tools: assistantToolSpecs,
+         maxOutputTokens: limits.maxOutputTokens,
++        ...(long ? { timeoutMs: limits.longRequest.timeoutMs } : {}),
+       });
+       if (turn.kind === "answer") {
+         return { reply: turn.reply, proposals };
+diff --git a/src/config/models.ts b/src/config/models.ts
+index 43f303a..0cfb5b9 100644
+--- a/src/config/models.ts
++++ b/src/config/models.ts
+@@ -3,9 +3,13 @@ export const assistantModel = {
+   id: "mistral-medium-2604",
+   timeoutMs: 30_000,
+   maxRetries: 2,
++  /** No request can wait longer than this for one attempt. */
++  maxTimeoutMs: 60_000,
+ } as const;
+ 
+ export const assistantLimits = {
+   maxOutputTokens: 800,
+   maxToolCalls: 5,
++  /** Long requests take the model longer to read and answer. */
++  longRequest: { fromCharacters: 800, timeoutMs: 60_000 },
+ } as const;
+diff --git a/src/ports/language-model.ts b/src/ports/language-model.ts
+index fa4c329..0d38fd2 100644
+--- a/src/ports/language-model.ts
++++ b/src/ports/language-model.ts
+@@ -25,6 +25,8 @@ export type CompletionRequest = {
+   readonly messages: readonly ChatMessage[];
+   readonly tools: readonly ToolSpec[];
+   readonly maxOutputTokens: number;
++  /** Longest wait for one attempt, when the default does not fit. */
++  readonly timeoutMs?: number;
+ };
+ 
+ /** Either the model asks for tools, or it answers the member. */
+diff --git a/tests/adapters/http.test.ts b/tests/adapters/http.test.ts
+index c24458d..9ceb84a 100644
+--- a/tests/adapters/http.test.ts
++++ b/tests/adapters/http.test.ts
+@@ -52,7 +52,11 @@ async function start(): Promise<string> {
+       associations,
+       usage: new InMemoryUsage(),
+       clock,
+-      limits: { maxOutputTokens: 800, maxToolCalls: 5 },
++      limits: {
++      maxOutputTokens: 800,
++      maxToolCalls: 5,
++      longRequest: { fromCharacters: 800, timeoutMs: 60_000 },
++    },
+     }),
+     logger: new MemoryLogger(),
+   });
+diff --git a/tests/adapters/mistral.test.ts b/tests/adapters/mistral.test.ts
+index 206ef20..407d780 100644
+--- a/tests/adapters/mistral.test.ts
++++ b/tests/adapters/mistral.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, it } from "vitest";
++import { afterEach, describe, expect, it, vi } from "vitest";
+ import { MistralLanguageModel } from "../../src/adapters/llm/mistral.ts";
+ import type { CompletionRequest } from "../../src/ports/language-model.ts";
+ import { MemoryLogger } from "../fakes/index.ts";
+@@ -27,7 +27,7 @@ function model(responses: (() => Response | Promise<Response>)[]) {
+   const waits: number[] = [];
+   const llm = new MistralLanguageModel({
+     apiKey: "test-key",
+-    model: { id: "mistral-medium-2604", timeoutMs: 30_000, maxRetries: 2 },
++    model: { id: "mistral-medium-2604", timeoutMs: 30_000, maxTimeoutMs: 60_000, maxRetries: 2 },
+     logger,
+     fetch: async (_url, init) => {
+       sent.push(init ?? {});
+@@ -45,6 +45,10 @@ function model(responses: (() => Response | Promise<Response>)[]) {
+ }
+ 
+ describe("Mistral adapter", () => {
++  afterEach(() => {
++    vi.restoreAllMocks();
++  });
++
+   it("returns a validated answer and traces the call", async () => {
+     const { llm, logger, sent } = model([() => reply({ content: '{"reply":"Hi"}' })]);
+     expect(await llm.complete(request)).toEqual({ kind: "answer", reply: "Hi" });
+@@ -103,6 +107,17 @@ describe("Mistral adapter", () => {
+     expect(sent).toHaveLength(1);
+   });
+ 
++  it.each([
++    [undefined, 30_000],
++    [45_000, 45_000],
++    [600_000, 60_000],
++  ])("waits %s ms at most %i ms", async (timeoutMs, expected) => {
++    const timeout = vi.spyOn(AbortSignal, "timeout");
++    const { llm } = model([() => reply({ content: '{"reply":"Hi"}' })]);
++    await llm.complete(timeoutMs === undefined ? request : { ...request, timeoutMs });
++    expect(timeout).toHaveBeenCalledWith(expected);
++  });
++
+   it("retries a timeout", async () => {
+     const { llm, sent } = model([
+       () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+diff --git a/tests/app/ask-assistant.test.ts b/tests/app/ask-assistant.test.ts
+index 48aa62f..6e92af6 100644
+--- a/tests/app/ask-assistant.test.ts
++++ b/tests/app/ask-assistant.test.ts
+@@ -40,7 +40,11 @@ function assistant(turns: ModelTurn[], usage = new InMemoryUsage()) {
+     associations,
+     usage,
+     clock,
+-    limits: { maxOutputTokens: 800, maxToolCalls: 5 },
++    limits: {
++      maxOutputTokens: 800,
++      maxToolCalls: 5,
++      longRequest: { fromCharacters: 800, timeoutMs: 60_000 },
++    },
+   });
+   return { useCase, model };
+ }
+@@ -95,6 +99,13 @@ describe("ask the assistant", () => {
+     expect(result?.content).not.toContain("booking-choir");
+   });
+ 
++  it("gives long requests more time, and only them", async () => {
++    const { useCase, model } = assistant([answer("Done."), answer("Done.")]);
++    await useCase.execute(alice, "Tuesday");
++    await useCase.execute(alice, "Tuesday ".repeat(100));
++    expect(model.requests.map((request) => request.timeoutMs)).toEqual([undefined, 60_000]);
++  });
++
+   it("returns a tool error to the model instead of failing", async () => {
+     const { useCase, model } = assistant([
+       tools({ id: "c1", name: "search_slots", arguments: { day: "tuesday" } }),

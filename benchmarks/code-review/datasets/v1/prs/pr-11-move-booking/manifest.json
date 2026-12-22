@@ -1,0 +1,38 @@
+{
+  "id": "pr-11-move-booking",
+  "title": "Move a booking to another room or slot",
+  "description": "Until now a member had to cancel and book again, and could lose the slot in between. `POST /bookings/:id/move` changes the room, the slot, or both, and keeps the same booking id.\n\nThe permissions are those of a cancellation. The booking rules apply to the new slot, ignoring the booking itself. The member who asked receives a new confirmation.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D11-1",
+      "locations": [
+        {
+          "file": "src/app/move-booking.ts",
+          "lines": [
+            57,
+            58
+          ]
+        },
+        {
+          "file": "src/adapters/db/bookings.ts",
+          "lines": [
+            75,
+            76
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "LSP",
+      "severity": "critical",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#solid-port-contracts",
+      "explanation": "`BookingWriter.save` promises to insert or replace the booking, but the SQLite upsert updates every field except `room_id`: no caller changed the room before. The move is announced to the member and never stored, and the slot in the old room is overwritten with the new time, without a conflict check. The in-memory fake replaces the whole object, so the tests pass.",
+      "expected_fix": "Add `room_id = excluded.room_id` to the upsert, with a SQLite test that moves a booking to another room."
+    }
+  ]
+}

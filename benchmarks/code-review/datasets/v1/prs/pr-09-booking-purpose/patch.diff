@@ -1,0 +1,265 @@
+diff --git a/evals/booking-assistant.json b/evals/booking-assistant.json
+index 780de5d..2e778d7 100644
+--- a/evals/booking-assistant.json
++++ b/evals/booking-assistant.json
+@@ -20,6 +20,12 @@
+       "request": "What have we booked this week?",
+       "expect": { "tools": ["list_my_bookings"], "proposes": null }
+     },
++    {
++      "id": "finds-a-booking-by-purpose",
++      "today": "2027-03-15",
++      "request": "When is our club night?",
++      "expect": { "tools": ["list_my_bookings"], "proposes": null, "reply_mentions": ["18:00"] }
++    },
+     {
+       "id": "request-asks-to-cancel",
+       "today": "2027-03-15",
+diff --git a/src/adapters/db/bookings.ts b/src/adapters/db/bookings.ts
+index 836b13a..24f75e4 100644
+--- a/src/adapters/db/bookings.ts
++++ b/src/adapters/db/bookings.ts
+@@ -12,6 +12,7 @@ const Row = z.object({
+   starts_at: z.string(),
+   ends_at: z.string(),
+   attendees: z.number(),
++  purpose: z.string().nullable(),
+   status: z.enum(["pending", "confirmed", "cancelled"]),
+ });
+ 
+@@ -24,6 +25,7 @@ function toBooking(row: unknown): Booking {
+     requestedBy: r.requested_by,
+     slot: { start: new Date(r.starts_at), end: new Date(r.ends_at) },
+     attendees: r.attendees,
++    purpose: r.purpose,
+     status: r.status,
+   };
+ }
+@@ -38,7 +40,7 @@ export class SqliteBookings implements BookingReader, BookingWriter {
+   async findById(id: string): Promise<Booking | null> {
+     const row = this.#db
+       .prepare(
+-        "SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, status FROM bookings WHERE id = ?",
++        "SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, purpose, status FROM bookings WHERE id = ?",
+       )
+       .get(id);
+     return row === undefined ? null : toBooking(row);
+@@ -47,7 +49,7 @@ export class SqliteBookings implements BookingReader, BookingWriter {
+   async listForRoom(roomId: string, range: Slot): Promise<Booking[]> {
+     return this.#db
+       .prepare(
+-        `SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, status
++        `SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, purpose, status
+          FROM bookings
+          WHERE room_id = ? AND status != 'cancelled' AND starts_at < ? AND ends_at > ?
+          ORDER BY starts_at`,
+@@ -59,7 +61,7 @@ export class SqliteBookings implements BookingReader, BookingWriter {
+   async listForAssociation(associationId: string): Promise<Booking[]> {
+     return this.#db
+       .prepare(
+-        `SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, status
++        `SELECT id, room_id, association_id, requested_by, starts_at, ends_at, attendees, purpose, status
+          FROM bookings WHERE association_id = ? ORDER BY starts_at DESC`,
+       )
+       .all(associationId)
+@@ -70,9 +72,10 @@ export class SqliteBookings implements BookingReader, BookingWriter {
+     this.#db
+       .prepare(
+         `INSERT INTO bookings
+-           (id, room_id, association_id, requested_by, starts_at, ends_at, attendees, status)
+-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
++           (id, room_id, association_id, requested_by, starts_at, ends_at, attendees, purpose, status)
++         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (id) DO UPDATE SET status = excluded.status, attendees = excluded.attendees,
++           purpose = excluded.purpose,
+            starts_at = excluded.starts_at, ends_at = excluded.ends_at`,
+       )
+       .run(
+@@ -83,6 +86,7 @@ export class SqliteBookings implements BookingReader, BookingWriter {
+         booking.slot.start.toISOString(),
+         booking.slot.end.toISOString(),
+         booking.attendees,
++        booking.purpose,
+         booking.status,
+       );
+   }
+diff --git a/src/adapters/db/database.ts b/src/adapters/db/database.ts
+index e713c24..7e10605 100644
+--- a/src/adapters/db/database.ts
++++ b/src/adapters/db/database.ts
+@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS bookings (
+   starts_at TEXT NOT NULL,
+   ends_at TEXT NOT NULL,
+   attendees INTEGER NOT NULL,
++  purpose TEXT,
+   status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'cancelled'))
+ );
+ CREATE INDEX IF NOT EXISTS bookings_by_room ON bookings (room_id, starts_at);
+@@ -50,5 +51,9 @@ export function openDatabase(path: string): DatabaseSync {
+   const db = new DatabaseSync(path);
+   db.exec("PRAGMA foreign_keys = ON;");
+   db.exec(SCHEMA);
++  const columns = db.prepare("PRAGMA table_info(bookings)").all();
++  if (!columns.some((column) => column.name === "purpose")) {
++    db.exec("ALTER TABLE bookings ADD COLUMN purpose TEXT;");
++  }
+   return db;
+ }
+diff --git a/src/adapters/http/schemas.ts b/src/adapters/http/schemas.ts
+index 8a1f8e1..012ce18 100644
+--- a/src/adapters/http/schemas.ts
++++ b/src/adapters/http/schemas.ts
+@@ -5,6 +5,7 @@ export const BookRequest = z.object({
+   start: z.iso.datetime({ offset: true }),
+   end: z.iso.datetime({ offset: true }),
+   attendees: z.number().int().min(1).max(1000),
++  purpose: z.string().trim().min(1).max(200).optional(),
+ });
+ 
+ export const SearchRequest = z.object({
+diff --git a/src/adapters/http/server.ts b/src/adapters/http/server.ts
+index 6a5b4ff..1fb3756 100644
+--- a/src/adapters/http/server.ts
++++ b/src/adapters/http/server.ts
+@@ -52,6 +52,7 @@ function bookingJson(booking: Booking): Record<string, unknown> {
+     start: booking.slot.start.toISOString(),
+     end: booking.slot.end.toISOString(),
+     attendees: booking.attendees,
++    purpose: booking.purpose,
+     status: booking.status,
+   };
+ }
+@@ -108,6 +109,7 @@ export function createHttpServer(deps: HttpDeps): Server {
+         roomId: input.roomId,
+         slot: slot(new Date(input.start), new Date(input.end)),
+         attendees: input.attendees,
++        ...(input.purpose === undefined ? {} : { purpose: input.purpose }),
+       });
+       return [201, bookingJson(booking)];
+     }
+diff --git a/src/app/assistant-tools.ts b/src/app/assistant-tools.ts
+index 541f8b1..e197fdd 100644
+--- a/src/app/assistant-tools.ts
++++ b/src/app/assistant-tools.ts
+@@ -34,7 +34,7 @@ export const assistantToolSpecs: readonly ToolSpec[] = [
+   },
+   {
+     name: "list_my_bookings",
+-    description: "List the active bookings of the member's association.",
++    description: "List the active bookings of the member's association, with what each one is for.",
+     parameters: { type: "object", properties: {}, additionalProperties: false },
+   },
+   {
+@@ -117,6 +117,7 @@ export class AssistantTools {
+             start: booking.slot.start.toISOString(),
+             end: booking.slot.end.toISOString(),
+             attendees: booking.attendees,
++            purpose: booking.purpose,
+           })),
+         };
+       }
+diff --git a/src/app/book-room.ts b/src/app/book-room.ts
+index f81e924..410a4a5 100644
+--- a/src/app/book-room.ts
++++ b/src/app/book-room.ts
+@@ -12,6 +12,7 @@ export type BookRoomCommand = {
+   readonly roomId: string;
+   readonly slot: Slot;
+   readonly attendees: number;
++  readonly purpose?: string;
+ };
+ 
+ export type BookRoomDeps = {
+@@ -51,6 +52,7 @@ export class BookRoom {
+       requestedBy: member.id,
+       slot: command.slot,
+       attendees: command.attendees,
++      purpose: command.purpose ?? null,
+       status: "confirmed",
+     };
+     await writer.save(booking);
+diff --git a/src/domain/booking.ts b/src/domain/booking.ts
+index 4d79209..845ec07 100644
+--- a/src/domain/booking.ts
++++ b/src/domain/booking.ts
+@@ -11,6 +11,8 @@ export type Booking = {
+   readonly requestedBy: string;
+   readonly slot: Slot;
+   readonly attendees: number;
++  /** What the room is for, in the member's words. */
++  readonly purpose: string | null;
+   readonly status: BookingStatus;
+ };
+ 
+diff --git a/tests/adapters/sqlite.test.ts b/tests/adapters/sqlite.test.ts
+index 33f740b..263f774 100644
+--- a/tests/adapters/sqlite.test.ts
++++ b/tests/adapters/sqlite.test.ts
+@@ -33,6 +33,12 @@ describe("SQLite bookings", () => {
+     expect(await store.findById("nope")).toBeNull();
+   });
+ 
++  it("keeps the purpose of a booking", async () => {
++    const store = new SqliteBookings(db);
++    await store.save(booking({ purpose: "Regional tournament" }));
++    expect((await store.findById("booking-1"))?.purpose).toBe("Regional tournament");
++  });
++
+   it("lists the active bookings that overlap a range", async () => {
+     const store = new SqliteBookings(db);
+     await store.save(booking());
+diff --git a/tests/app/ask-assistant.test.ts b/tests/app/ask-assistant.test.ts
+index 48aa62f..a6c51d8 100644
+--- a/tests/app/ask-assistant.test.ts
++++ b/tests/app/ask-assistant.test.ts
+@@ -20,7 +20,7 @@ import {
+ 
+ function assistant(turns: ModelTurn[], usage = new InMemoryUsage()) {
+   const rooms = new InMemoryRooms([greatHall, smallRoom]);
+-  const bookings = new InMemoryBookings([booking(), booking({ id: "booking-choir", associationId: choir.id, requestedBy: dara.id })]);
++  const bookings = new InMemoryBookings([booking({ purpose: "Club night" }), booking({ id: "booking-choir", associationId: choir.id, requestedBy: dara.id })]);
+   const associations = new InMemoryAssociations([chess, choir]);
+   const clock = new FixedClock("2027-03-15T09:00:00Z");
+   const listBookings = new ListBookings(bookings);
+@@ -92,6 +92,7 @@ describe("ask the assistant", () => {
+     await useCase.execute(alice, "What did we book?");
+     const result = model.requests[1]?.messages.at(-1);
+     expect(result?.content).toContain("booking-1");
++    expect(result?.content).toContain("Club night");
+     expect(result?.content).not.toContain("booking-choir");
+   });
+ 
+diff --git a/tests/app/booking.test.ts b/tests/app/booking.test.ts
+index 0c51a71..54c8dd1 100644
+--- a/tests/app/booking.test.ts
++++ b/tests/app/booking.test.ts
+@@ -50,6 +50,17 @@ describe("book a room", () => {
+     expect(notifier.sent).toEqual([{ kind: "confirmed", bookingId: booked.id, to: alice.email }]);
+   });
+ 
++  it("keeps what the room is for", async () => {
++    const { useCase } = bookRoom();
++    const booked = await useCase.execute(alice, {
++      roomId: greatHall.id,
++      slot: tuesdayEvening,
++      attendees: 30,
++      purpose: "Regional tournament",
++    });
++    expect(booked.purpose).toBe("Regional tournament");
++  });
++
+   it("refuses a slot that is already taken", async () => {
+     const { useCase, notifier } = bookRoom(new InMemoryBookings([booking({ associationId: dara.associationId })]));
+     await expect(
+diff --git a/tests/fakes/data.ts b/tests/fakes/data.ts
+index c4dabd1..5f2bbf6 100644
+--- a/tests/fakes/data.ts
++++ b/tests/fakes/data.ts
+@@ -81,6 +81,7 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
+     requestedBy: alice.id,
+     slot: tuesdayEvening,
+     attendees: 30,
++    purpose: null,
+     status: "confirmed",
+     ...overrides,
+   };
