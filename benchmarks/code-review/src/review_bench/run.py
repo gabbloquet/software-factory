@@ -135,7 +135,10 @@ def compare(args: argparse.Namespace) -> int:
         if any(record["dataset"] not in accepted for record in records):
             print(f"refusé : {path.name} porte sur une autre version du jeu", file=sys.stderr)
             return 2
-        runs.append((records[0]["model"], records, [to_review(record) for record in records]))
+        first = records[0]
+        name = f"{first['model']} ({first['skill']})"
+        name += "" if first.get("architecture", True) else " sans architecture"
+        runs.append((name, records, [to_review(record) for record in records]))
     rows = [row(name, records, reviews, cases) for name, records, reviews in runs]
     print(markdown(rows))
     print("\n| Écart apparié | Rappel (IC 95 %) | Faux positifs par PR (IC 95 %) |\n|---|---|---|")
