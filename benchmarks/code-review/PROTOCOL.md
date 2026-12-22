@@ -176,6 +176,7 @@ Une trouvaille non appariée est, dans cet ordre :
 - **Principales, par axe et globales** : rappel, précision, F1, avec intervalles de Wilson.
 - **PR saines** : faux positifs par PR saine, part des PR saines avec au moins une trouvaille, part approuvée.
 - **Décision** : taux d'approbation à tort (PR défectueuse approuvée), taux de refus à tort (PR saine refusée).
+- **En trop**, secondaire : toute trouvaille non créditée, neutres et doublons compris. Une remarque défendable coûte quand même une lecture, et cette mesure ne dépend pas de l'arbitrage. Définie le 2026-12-22 dans le journal du skill v1, avant son run `test`.
 - **Détail** : rappel par difficulté et par gravité, taux de bonne catégorie parmi les vrais positifs, taux de sorties invalides.
 - **Variance** : écart-type entre les 3 passages, et pour chaque défaut le nombre de passages qui le trouvent (0 à 3).
 - **Comparaison de deux modèles ou deux versions du skill** : différence appariée par défaut, intervalle par bootstrap en grappes (la PR est la grappe). Avec ~30 défauts, un défaut pèse environ 3 points de rappel : le rapport le dit.

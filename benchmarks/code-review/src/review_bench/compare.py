@@ -55,8 +55,11 @@ def to_csv(rows: list[dict[str, Any]]) -> str:
     return out.getvalue()
 
 
-def _per_pr(reviews: list[Review], cases: dict[str, Case]) -> dict[str, list[tuple[int, int, int]]]:
-    """Par PR, hors jumelles : (trouvés, attendus, faux positifs) de chaque passage noté."""
+def _per_pr(reviews: list[Review], cases: dict[str, Case]) -> dict[str, list[tuple[int, ...]]]:
+    """Par PR, hors jumelles : (trouvés, attendus, faux positifs, en trop) de chaque passage.
+
+    « En trop » compte aussi les neutres : une remarque défendable coûte quand même une lecture.
+    """
     result = defaultdict(list)
     for review in reviews:
         case = cases[review.case_id]
@@ -65,30 +68,33 @@ def _per_pr(reviews: list[Review], cases: dict[str, Case]) -> dict[str, list[tup
         outcome = match(review.findings, case.defects, neutral=case.neutral)
         fps = sum(o.kind in ("fp", "duplicate") for o in outcome.findings)
         expected = len(case.defects)
-        result[case.id].append((expected - len(outcome.missed), expected, fps))
+        extra = sum(o.kind != "tp" for o in outcome.findings)
+        result[case.id].append((expected - len(outcome.missed), expected, fps, extra))
     return result
 
 
 def difference(a: list[Review], b: list[Review], cases: Sequence[Case], draws: int = 5000):
-    """Écart a - b du rappel et des faux positifs par PR, IC à 95 % par bootstrap des PR."""
+    """Écarts a - b appariés par PR, avec un IC à 95 % par bootstrap des PR."""
     by_id = {case.id: case for case in cases}
     left, right = _per_pr(a, by_id), _per_pr(b, by_id)
     ids = sorted(set(left) & set(right))
 
-    def stats(side: dict[str, list[tuple[int, int, int]]], sample: list[str]):
+    def stats(side: dict[str, list[tuple[int, ...]]], sample: list[str]) -> tuple[float, ...]:
         found = sum(statistics.fmean(x[0] for x in side[i]) for i in sample)
         expected = sum(side[i][0][1] for i in sample)
-        noise = statistics.fmean(statistics.fmean(x[2] for x in side[i]) for i in sample)
-        return (found / expected if expected else 0.0), noise
+        noise = (
+            statistics.fmean(statistics.fmean(x[k] for x in side[i]) for i in sample)
+            for k in (2, 3)
+        )
+        return (found / expected if expected else 0.0), *noise
 
-    def gap(sample: list[str]) -> tuple[float, float]:
-        (ra, na), (rb, nb) = stats(left, sample), stats(right, sample)
-        return ra - rb, na - nb
+    def gap(sample: list[str]) -> tuple[float, ...]:
+        return tuple(a - b for a, b in zip(stats(left, sample), stats(right, sample), strict=True))
 
     rng = random.Random(0)
     drawn = [gap(rng.choices(ids, k=len(ids))) for _ in range(draws)]
     result = {}
-    for index, name in enumerate(("rappel", "faux positifs par PR")):
+    for index, name in enumerate(("rappel", "faux positifs par PR", "en trop par PR")):
         values = sorted(d[index] for d in drawn)
         low, high = values[int(0.025 * draws)], values[int(0.975 * draws)]
         result[name] = (gap(ids)[index], low, high)

@@ -17,6 +17,8 @@ Le banc donne à chaque modèle les mêmes PR, dont les défauts sont plantés e
 
 Haiku trouve plus et fait plus de bruit. Les trois autres ne se départagent pas. Ces chiffres valent pour un petit dépôt TypeScript, et les PR ont été écrites par Opus 5.6, l'un des modèles comparés.
 
+**Skill v1 contre v0 : non concluant** sur le `test`. Haiku fait environ trois fois moins de trouvailles en trop, sans que ce soit prouvé, et perd peut-être des détections. v0 reste la version par défaut. Rapport : [`results/2026-12-22-skill-v1-test.md`](results/2026-12-22-skill-v1-test.md).
+
 ## Ce qui est mesuré
 
 | Axe | Exemples |
@@ -85,7 +87,8 @@ Pour un nouveau fournisseur, ajouter dans `src/review_bench/http_api.py` une fon
 1. Copier `skills/review/v0/` en `skills/review/v1/` et modifier `PROMPT.md`. Le format de sortie, `skills/review/OUTPUT.md`, est commun à toutes les versions.
 2. Itérer sur le `dev` seulement : `run --split dev --skill v1 …`.
 3. Figer la version par un commit, puis la lancer une fois sur le `test`.
-4. Comparer avec la version d'avant, à modèle égal : `compare` donne l'écart et son intervalle.
+4. Comparer avec la version d'avant, à modèle égal : `compare … --split test` donne l'écart et son intervalle.
+5. Un `test` déjà utilisé pour juger une version s'use : prévoir de nouvelles PR pour la suivante.
 
 **Ne pas lire les échecs du `test` pour améliorer le skill** : il apprendrait les réponses, et le score ne prouverait plus rien.
 

@@ -101,3 +101,4 @@ def test_ecart_apparie_entre_deux_modeles():
     gaps = difference(sees, blind, cases, draws=100)
     assert gaps["rappel"] == (1.0, 1.0, 1.0)
     assert gaps["faux positifs par PR"] == (0.0, 0.0, 0.0)
+    assert gaps["en trop par PR"] == (0.0, 0.0, 0.0)

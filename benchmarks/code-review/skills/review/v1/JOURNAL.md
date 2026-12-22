@@ -17,3 +17,7 @@ Mis au point le 2026-12-22 sur le split `dev` seulement (10 PR, 3 passages), ave
 - **L'auteur n'est pas aveugle.** Opus 5.6 a écrit les PR et a lu les échecs du `test` pendant l'arbitrage. Il n'a utilisé que le `dev` pour écrire v1, ce que rien ne permet de vérifier.
 - L'étape 2 (texte qui revient par un outil) et l'étape 3 (faux de test) viennent des défauts D09-1 et D01-3 du `dev`, que d'autres modèles manquaient avec v0.
 - Réglé sur Haiku : rien ne dit que v1 aide un modèle déjà peu bruyant.
+
+## Run final sur le `test`
+
+Non concluant : [`results/2026-12-22-skill-v1-test.md`](../../../results/2026-12-22-skill-v1-test.md). v1 ne remplace pas v0 par défaut.

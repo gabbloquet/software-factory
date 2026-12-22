@@ -135,13 +135,18 @@ def compare(args: argparse.Namespace) -> int:
         if any(record["dataset"] not in accepted for record in records):
             print(f"refusé : {path.name} porte sur une autre version du jeu", file=sys.stderr)
             return 2
+        if args.split:
+            records = [r for r in records if r["split"] == args.split]
         first = records[0]
         name = f"{first['model']} ({first['skill']})"
         name += "" if first.get("architecture", True) else " sans architecture"
         runs.append((name, records, [to_review(record) for record in records]))
     rows = [row(name, records, reviews, cases) for name, records, reviews in runs]
     print(markdown(rows))
-    print("\n| Écart apparié | Rappel (IC 95 %) | Faux positifs par PR (IC 95 %) |\n|---|---|---|")
+    print(
+        "\n| Écart apparié | Rappel (IC 95 %) | Faux positifs par PR (IC 95 %) "
+        "| En trop par PR (IC 95 %) |\n|---|---|---|---|"
+    )
     for i, (a, _, left) in enumerate(runs):
         for b, _, right in runs[i + 1 :]:
             gaps = difference(left, right, cases).values()
@@ -170,6 +175,7 @@ def main() -> int:
     comparer = commands.add_parser("compare")
     comparer.add_argument("runs", type=Path, nargs="+")
     comparer.add_argument("--csv", type=Path)
+    comparer.add_argument("--split", choices=("dev", "test"), help="ne garder que ce split")
     comparer.set_defaults(action=compare)
     args = parser.parse_args()
     return args.action(args)
