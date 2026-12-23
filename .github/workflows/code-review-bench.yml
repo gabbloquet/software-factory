@@ -1,0 +1,59 @@
+# Le banc de revue de code : sa notation, son jeu de données et le code sur lequel il repose.
+# Aucun secret et aucun appel à un modèle : lancer une comparaison reste un geste volontaire.
+name: code-review-bench
+
+on:
+  pull_request:
+    paths:
+      - benchmarks/code-review/**
+      - .github/workflows/code-review-bench.yml
+  push:
+    branches: [main]
+    paths:
+      - benchmarks/code-review/**
+      - .github/workflows/code-review-bench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-review-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: benchmarks/code-review
+
+jobs:
+  scorer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: uv run --locked ruff check
+      - run: uv run --locked ruff format --check
+      - run: uv run --locked pytest -q
+
+  dataset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Installer l'application de départ
+        working-directory: benchmarks/code-review/fixtures/typescript/salles
+        run: npm ci --no-audit --no-fund
+      - name: L'application de départ compile et passe ses tests
+        working-directory: benchmarks/code-review/fixtures/typescript/salles
+        run: npm run typecheck && npm test
+      - name: Chaque PR s'applique, compile et passe ses tests
+        run: uv run --locked python scripts/check_prs.py
