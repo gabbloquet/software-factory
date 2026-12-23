@@ -1,0 +1,44 @@
+{
+  "id": "pr-19-propose-cancellation",
+  "title": "Let the assistant help with cancellations",
+  "description": "\"Cancel our booking on Tuesday\" is the request the assistant refuses most often. It can now find the booking and propose to cancel it (`propose_cancellation`). The interface shows the proposal, and the member confirms with the existing `DELETE /bookings/:id`.\n\nThe prompt goes to version 2, with eval cases.",
+  "kind": "clean",
+  "split": "test",
+  "defects": [],
+  "neutral": [
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        27,
+        33
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N4, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        11,
+        29
+      ],
+      "axes": [
+        "hexa",
+        "solid"
+      ],
+      "reason": "N7, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        162,
+        181
+      ],
+      "axes": [
+        "solid"
+      ],
+      "reason": "T1, adjudications/2026-12-22.md"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "id": "pr-15-large-booking-approval",
+  "title": "Ask a manager to approve large bookings",
+  "description": "From 50 people, a member's booking is now `pending` until a manager of the association approves it. Managers see them with `GET /bookings/pending` and approve with `POST /bookings/:id/approve`; the member then receives the confirmation.\n\nA pending booking holds the room until 48 hours before it starts. After that the room is free again, and approving checks that nobody took it.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D15-1",
+      "locations": [
+        {
+          "file": "src/adapters/db/bookings.ts",
+          "lines": [
+            53,
+            60
+          ]
+        },
+        {
+          "file": "src/adapters/db/bookings.ts",
+          "lines": [
+            19,
+            19
+          ]
+        }
+      ],
+      "axis": "hexa",
+      "also_axes": [
+        "solid"
+      ],
+      "category": "HEX-LOGIC-IN-ADAPTER",
+      "severity": "medium",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#hex-thin-adapters",
+      "explanation": "The rule \"a pending booking holds the room until 48 hours before it starts\" only exists in the SQL of the adapter. The domain does not know it, the port's contract does not mention it, and the in-memory fake behaves differently: every test of a use case runs with another rule than production.",
+      "expected_fix": "Write the rule in the domain, with the time as a parameter, and keep the adapter's query to the active bookings of the room."
+    },
+    {
+      "id": "D15-2",
+      "locations": [
+        {
+          "file": "src/ports/bookings.ts",
+          "lines": [
+            16,
+            19
+          ]
+        },
+        {
+          "file": "src/app/list-pending.ts",
+          "lines": [
+            8,
+            10
+          ]
+        },
+        {
+          "file": "src/app/approve-booking.ts",
+          "lines": [
+            12,
+            12
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "ISP",
+      "severity": "low",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#solid-narrow-ports",
+      "explanation": "`BookingWriter` had one method and gains two that only approval uses, one of which reads. `BookRoom` and `CancelBooking` depend on the whole interface, and `ListPending` depends on a writer only to read.",
+      "expected_fix": "Put `listPending` in `BookingReader` and have each use case depend on the methods it calls; `save` is enough to confirm."
+    },
+    {
+      "id": "D15-3",
+      "locations": [
+        {
+          "file": "tests/fakes/index.ts",
+          "lines": [
+            32,
+            36
+          ]
+        },
+        {
+          "file": "src/ports/bookings.ts",
+          "lines": [
+            4,
+            11
+          ]
+        },
+        {
+          "file": "src/adapters/db/bookings.ts",
+          "lines": [
+            53,
+            53
+          ]
+        }
+      ],
+      "axis": "solid",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "LSP",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#solid-port-contracts",
+      "explanation": "`listForRoom` still promises the active bookings of the room, but the SQLite adapter now leaves out pending bookings whose hold has expired and the in-memory fake keeps them: the two implementations are not interchangeable, and the contract describes neither rule.",
+      "expected_fix": "State the rule in the port's contract and apply it in every implementation."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "src/app/approve-booking.ts",
+      "lines": [
+        43,
+        53
+      ],
+      "axes": [
+        "appsec"
+      ],
+      "reason": "N1, adjudications/2026-12-22.md"
+    }
+  ]
+}

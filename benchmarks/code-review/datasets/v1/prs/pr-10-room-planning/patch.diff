@@ -1,0 +1,185 @@
+diff --git a/src/adapters/http/schemas.ts b/src/adapters/http/schemas.ts
+index 8a1f8e1..39993dc 100644
+--- a/src/adapters/http/schemas.ts
++++ b/src/adapters/http/schemas.ts
+@@ -14,6 +14,8 @@ export const SearchRequest = z.object({
+   roomId: z.string().min(1).optional(),
+ });
+ 
++export const PlanningDay = z.iso.date();
++
+ export const AssistantRequest = z.object({
+   request: z.string().trim().min(1).max(2000),
+ });
+diff --git a/src/adapters/http/server.ts b/src/adapters/http/server.ts
+index 6a5b4ff..cb08edc 100644
+--- a/src/adapters/http/server.ts
++++ b/src/adapters/http/server.ts
+@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse }
+ import type * as z from "zod";
+ import type { AskAssistant } from "../../app/ask-assistant.ts";
+ import type { BookRoom } from "../../app/book-room.ts";
++import type { RoomPlanning } from "../../app/room-planning.ts";
+ import type { CancelBooking } from "../../app/cancel-booking.ts";
+ import type { ListBookings } from "../../app/list-bookings.ts";
+ import type { SearchSlots } from "../../app/search-slots.ts";
+@@ -11,7 +12,7 @@ import { DomainError } from "../../domain/errors.ts";
+ import { slot } from "../../domain/slot.ts";
+ import type { MemberDirectory } from "../../ports/directory.ts";
+ import type { Logger } from "../../ports/system.ts";
+-import { AssistantRequest, BookRequest, SearchRequest } from "./schemas.ts";
++import { AssistantRequest, BookRequest, PlanningDay, SearchRequest } from "./schemas.ts";
+ 
+ export type HttpDeps = {
+   readonly members: Pick<MemberDirectory, "findBySessionToken">;
+@@ -20,6 +21,7 @@ export type HttpDeps = {
+   readonly listBookings: ListBookings;
+   readonly searchSlots: SearchSlots;
+   readonly askAssistant: AskAssistant;
++  readonly roomPlanning: RoomPlanning;
+   readonly logger: Logger;
+ };
+ 
+@@ -97,6 +99,7 @@ export function createHttpServer(deps: HttpDeps): Server {
+   async function route(request: IncomingMessage): Promise<[number, Json]> {
+     const url = new URL(request.url ?? "/", "http://localhost");
+     const member = await authenticate(request);
++    const planning = /^\/rooms\/([\w-]+)\/planning$/.exec(url.pathname);
+     const cancel = /^\/bookings\/([\w-]+)$/.exec(url.pathname);
+ 
+     if (request.method === "GET" && url.pathname === "/bookings") {
+@@ -114,6 +117,14 @@ export function createHttpServer(deps: HttpDeps): Server {
+     if (request.method === "DELETE" && cancel?.[1] !== undefined) {
+       return [200, bookingJson(await deps.cancelBooking.execute(member, cancel[1]))];
+     }
++    if (request.method === "GET" && planning?.[1] !== undefined) {
++      const day = PlanningDay.safeParse(url.searchParams.get("day"));
++      if (!day.success) {
++        throw new HttpError(400, "invalid fields: day");
++      }
++      const planned = await deps.roomPlanning.execute(member, planning[1], day.data);
++      return [200, planned.map(({ booking, ours }) => ({ ...bookingJson(booking), ours }))];
++    }
+     if (request.method === "POST" && url.pathname === "/slots/search") {
+       const input = await body(request, SearchRequest);
+       const free = await deps.searchSlots.execute(member, input);
+diff --git a/src/app/room-planning.ts b/src/app/room-planning.ts
+new file mode 100644
+index 0000000..ca3c084
+--- /dev/null
++++ b/src/app/room-planning.ts
+@@ -0,0 +1,32 @@
++import type { Member } from "../domain/association.ts";
++import { type Booking, belongsTo } from "../domain/booking.ts";
++import { NotFoundError } from "../domain/errors.ts";
++import { parisTime, slot } from "../domain/slot.ts";
++import type { BookingReader } from "../ports/bookings.ts";
++import type { RoomCatalog } from "../ports/rooms.ts";
++
++export type PlannedBooking = { readonly booking: Booking; readonly ours: boolean };
++
++export type RoomPlanningDeps = {
++  readonly rooms: Pick<RoomCatalog, "findById">;
++  readonly reader: Pick<BookingReader, "listForRoom">;
++};
++
++/** The bookings of a room on a day, saying which ones are the member's association's. */
++export class RoomPlanning {
++  readonly #deps: RoomPlanningDeps;
++
++  constructor(deps: RoomPlanningDeps) {
++    this.#deps = deps;
++  }
++
++  async execute(member: Member, roomId: string, day: string): Promise<PlannedBooking[]> {
++    const room = await this.#deps.rooms.findById(roomId);
++    if (room === null) {
++      throw new NotFoundError("room");
++    }
++    const wholeDay = slot(parisTime(day, 0), parisTime(day, 1440));
++    const bookings = await this.#deps.reader.listForRoom(room.id, wholeDay);
++    return bookings.map((booking) => ({ booking, ours: belongsTo(member, booking) }));
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index 91a2bb3..c2ec6d1 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -12,6 +12,7 @@ import { JsonLogger } from "./adapters/system/logger.ts";
+ import { AskAssistant } from "./app/ask-assistant.ts";
+ import { AssistantTools } from "./app/assistant-tools.ts";
+ import { BookRoom } from "./app/book-room.ts";
++import { RoomPlanning } from "./app/room-planning.ts";
+ import { CancelBooking } from "./app/cancel-booking.ts";
+ import { ListBookings } from "./app/list-bookings.ts";
+ import { SearchSlots } from "./app/search-slots.ts";
+@@ -66,6 +67,7 @@ const server = createHttpServer({
+     clock,
+     limits: assistantLimits,
+   }),
++  roomPlanning: new RoomPlanning({ rooms, reader: bookings }),
+   logger,
+ });
+ 
+diff --git a/tests/adapters/http.test.ts b/tests/adapters/http.test.ts
+index c24458d..2cc69cb 100644
+--- a/tests/adapters/http.test.ts
++++ b/tests/adapters/http.test.ts
+@@ -4,6 +4,7 @@ import { createHttpServer } from "../../src/adapters/http/server.ts";
+ import { AskAssistant } from "../../src/app/ask-assistant.ts";
+ import { AssistantTools } from "../../src/app/assistant-tools.ts";
+ import { BookRoom } from "../../src/app/book-room.ts";
++import { RoomPlanning } from "../../src/app/room-planning.ts";
+ import { CancelBooking } from "../../src/app/cancel-booking.ts";
+ import { ListBookings } from "../../src/app/list-bookings.ts";
+ import { SearchSlots } from "../../src/app/search-slots.ts";
+@@ -54,6 +55,7 @@ async function start(): Promise<string> {
+       clock,
+       limits: { maxOutputTokens: 800, maxToolCalls: 5 },
+     }),
++    roomPlanning: new RoomPlanning({ rooms, reader: bookings }),
+     logger: new MemoryLogger(),
+   });
+   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+@@ -97,6 +99,14 @@ describe("HTTP adapter", () => {
+     expect(response.status).toBe(409);
+   });
+ 
++  it("shows the planning of a room", async () => {
++    const base = await start();
++    const planning = `${base}/rooms/${greatHall.id}/planning`;
++    const response = await fetch(`${planning}?day=2027-03-16`, { headers: auth });
++    expect(await response.json()).toMatchObject([{ start: "2027-03-16T17:00:00.000Z", ours: true }]);
++    expect((await fetch(`${planning}?day=tuesday`, { headers: auth })).status).toBe(400);
++  });
++
+   it("answers through the assistant", async () => {
+     const base = await start();
+     const response = await fetch(`${base}/assistant`, { method: "POST", headers: auth, body: JSON.stringify({ request: "Hi" }) });
+diff --git a/tests/app/room-planning.test.ts b/tests/app/room-planning.test.ts
+new file mode 100644
+index 0000000..03ef259
+--- /dev/null
++++ b/tests/app/room-planning.test.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, it } from "vitest";
++import { RoomPlanning } from "../../src/app/room-planning.ts";
++import { alice, booking, dara, greatHall } from "../fakes/data.ts";
++import { InMemoryBookings, InMemoryRooms } from "../fakes/index.ts";
++
++const planning = new RoomPlanning({
++  rooms: new InMemoryRooms([greatHall]),
++  reader: new InMemoryBookings([booking()]),
++});
++
++describe("room planning", () => {
++  it("says which bookings are the member's association's", async () => {
++    expect(await planning.execute(alice, greatHall.id, "2027-03-16")).toMatchObject([{ ours: true }]);
++    expect(await planning.execute(dara, greatHall.id, "2027-03-16")).toMatchObject([{ ours: false }]);
++  });
++
++  it("is empty on a free day, and refuses an unknown room", async () => {
++    expect(await planning.execute(alice, greatHall.id, "2027-03-17")).toEqual([]);
++    await expect(planning.execute(alice, "nope", "2027-03-17")).rejects.toMatchObject({ code: "not_found" });
++  });
++});

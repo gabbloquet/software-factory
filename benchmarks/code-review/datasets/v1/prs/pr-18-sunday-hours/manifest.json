@@ -1,0 +1,8 @@
+{
+  "id": "pr-18-sunday-hours",
+  "title": "Close rooms on public holidays and earlier on Sundays",
+  "description": "The town's caretakers finish at 18:00 on Sundays and do not work on public holidays. Two booking rules say so. Search and booking both apply them, since they share the policy.\n\nBookings already made are not affected.",
+  "kind": "clean",
+  "split": "test",
+  "defects": []
+}

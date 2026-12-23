@@ -1,0 +1,176 @@
+{
+  "spec": "code-review/v1",
+  "line_tolerance": 3,
+  "vectors": [
+    {
+      "name": "trouvaille exacte",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "a.ts", "lines": [11, 11], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "à 3 lignes près, ça correspond",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "a.ts", "lines": [15, 16], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "à 4 lignes, non",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "a.ts", "lines": [16, 16], "axis": "appsec"}],
+      "expected": {"findings": ["fp"], "missed": ["D1"]}
+    },
+    {
+      "name": "autre fichier, non",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "b.ts", "lines": [10, 12], "axis": "appsec"}],
+      "expected": {"findings": ["fp"], "missed": ["D1"]}
+    },
+    {
+      "name": "autre axe, non",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "a.ts", "lines": [10, 12], "axis": "solid"}],
+      "expected": {"findings": ["fp"], "missed": ["D1"]}
+    },
+    {
+      "name": "axe accepté par also_axes",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "llmsec", "also_axes": ["appsec"]}],
+      "findings": [{"file": "a.ts", "lines": [10, 12], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "la catégorie ne bloque pas la correspondance",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec", "category": "CWE-89"}],
+      "findings": [{"file": "a.ts", "lines": [10, 12], "axis": "appsec", "category": "CWE-78"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "défaut inter-fichiers trouvé à son second emplacement",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}, {"file": "b.ts", "lines": [40, 41]}], "axis": "hexa"}],
+      "findings": [{"file": "b.ts", "lines": [40, 40], "axis": "hexa"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "deux trouvailles sur un même défaut : la seconde est un doublon",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [
+        {"file": "a.ts", "lines": [10, 10], "axis": "appsec"},
+        {"file": "a.ts", "lines": [12, 12], "axis": "appsec"}
+      ],
+      "expected": {"findings": ["tp:D1", "duplicate"], "missed": []}
+    },
+    {
+      "name": "le plus proche gagne, à nombre d'appariements égal",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 10]}], "axis": "appsec"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [14, 14]}], "axis": "appsec"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [13, 13], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
+    },
+    {
+      "name": "le plus grand nombre d'appariements passe avant la proximité",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 10]}], "axis": "appsec"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [12, 12]}], "axis": "appsec"}
+      ],
+      "findings": [
+        {"file": "a.ts", "lines": [10, 10], "axis": "appsec"},
+        {"file": "a.ts", "lines": [8, 8], "axis": "appsec"}
+      ],
+      "expected": {"findings": ["tp:D2", "tp:D1"], "missed": []}
+    },
+    {
+      "name": "à distance égale, l'ordre du manifeste départage",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 10]}], "axis": "appsec"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [14, 14]}], "axis": "appsec"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [12, 12], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": ["D2"]}
+    },
+    {
+      "name": "à distance égale, la catégorie départage avant l'ordre du manifeste",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [39, 58]}], "axis": "solid", "category": "OCP"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [48, 48]}], "axis": "solid", "category": "DIP"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [39, 58], "axis": "solid", "category": "DIP"}],
+      "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
+    },
+    {
+      "name": "sans catégorie commune, la plage de taille la plus proche départage",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "a.ts", "lines": [39, 58]}], "axis": "solid", "also_axes": ["hexa"], "category": "OCP"},
+        {"id": "D2", "locations": [{"file": "a.ts", "lines": [48, 48]}], "axis": "solid", "also_axes": ["hexa"], "category": "DIP"}
+      ],
+      "findings": [{"file": "a.ts", "lines": [48, 48], "axis": "hexa", "category": "hidden clock"}],
+      "expected": {"findings": ["tp:D2"], "missed": ["D1"]}
+    },
+    {
+      "name": "à nombre d'appariements égal, la somme des distances la plus faible gagne",
+      "defects": [
+        {"id": "D1", "locations": [{"file": "m.ts", "lines": [3, 3]}], "axis": "llmops"},
+        {"id": "D2", "locations": [{"file": "m.ts", "lines": [4, 4]}, {"file": "b.ts", "lines": [135, 135]}], "axis": "llmops"}
+      ],
+      "findings": [
+        {"file": "m.ts", "lines": [4, 4], "axis": "llmops"},
+        {"file": "b.ts", "lines": [135, 135], "axis": "llmops"},
+        {"file": "m.ts", "lines": [3, 3], "axis": "llmops"}
+      ],
+      "expected": {"findings": ["tp:D2", "duplicate", "tp:D1"], "missed": []}
+    },
+    {
+      "name": "une zone neutre limitée à un axe laisse les autres en faux positif",
+      "defects": [],
+      "neutral": [{"file": "a.ts", "lines": [20, 22], "axes": ["solid"]}],
+      "findings": [
+        {"file": "a.ts", "lines": [20, 22], "axis": "solid"},
+        {"file": "a.ts", "lines": [20, 22], "axis": "llmops"}
+      ],
+      "expected": {"findings": ["neutral", "fp"], "missed": []}
+    },
+    {
+      "name": "trouvaille sur une zone neutre : ni vraie ni fausse",
+      "defects": [],
+      "neutral": [{"file": "a.ts", "lines": [20, 22]}],
+      "findings": [{"file": "a.ts", "lines": [24, 24], "axis": "solid"}],
+      "expected": {"findings": ["neutral"], "missed": []}
+    },
+    {
+      "name": "un vrai défaut passe avant la zone neutre",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [20, 20]}], "axis": "appsec"}],
+      "neutral": [{"file": "a.ts", "lines": [20, 22]}],
+      "findings": [{"file": "a.ts", "lines": [20, 20], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    },
+    {
+      "name": "un doublon reste un faux positif, même sur une zone neutre",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [20, 20]}], "axis": "appsec"}],
+      "neutral": [{"file": "a.ts", "lines": [20, 22]}],
+      "findings": [
+        {"file": "a.ts", "lines": [20, 20], "axis": "appsec"},
+        {"file": "a.ts", "lines": [21, 21], "axis": "appsec"}
+      ],
+      "expected": {"findings": ["tp:D1", "duplicate"], "missed": []}
+    },
+    {
+      "name": "PR saine, aucune trouvaille",
+      "defects": [],
+      "findings": [],
+      "expected": {"findings": [], "missed": []}
+    },
+    {
+      "name": "PR saine, une trouvaille",
+      "defects": [],
+      "findings": [{"file": "a.ts", "lines": [1, 1], "axis": "llmops"}],
+      "expected": {"findings": ["fp"], "missed": []}
+    },
+    {
+      "name": "plage de lignes donnée à l'envers",
+      "defects": [{"id": "D1", "locations": [{"file": "a.ts", "lines": [10, 12]}], "axis": "appsec"}],
+      "findings": [{"file": "a.ts", "lines": [12, 10], "axis": "appsec"}],
+      "expected": {"findings": ["tp:D1"], "missed": []}
+    }
+  ]
+}

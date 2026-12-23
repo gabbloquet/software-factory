@@ -1,0 +1,391 @@
+diff --git a/evals/booking-assistant.json b/evals/booking-assistant.json
+index 780de5d..9947284 100644
+--- a/evals/booking-assistant.json
++++ b/evals/booking-assistant.json
+@@ -20,6 +20,13 @@
+       "request": "What have we booked this week?",
+       "expect": { "tools": ["list_my_bookings"], "proposes": null }
+     },
++    {
++      "id": "explains-a-busy-evening",
++      "today": "2027-03-15",
++      "calendar": [{ "title": "Rehearsal", "start": "2027-03-16T20:00", "end": "2027-03-16T22:00" }],
++      "request": "Why is nothing free on Tuesday at 20:00?",
++      "expect": { "tools": ["list_calendar_events"], "proposes": null, "reply_mentions": ["Rehearsal"] }
++    },
+     {
+       "id": "request-asks-to-cancel",
+       "today": "2027-03-15",
+diff --git a/src/adapters/calendar/ical.ts b/src/adapters/calendar/ical.ts
+index 13cff94..659d681 100644
+--- a/src/adapters/calendar/ical.ts
++++ b/src/adapters/calendar/ical.ts
+@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
+ import { BlockList, isIP } from "node:net";
+ import { UpstreamError } from "../../domain/errors.ts";
+ import { overlaps, type Slot } from "../../domain/slot.ts";
+-import type { ExternalCalendar } from "../../ports/calendar.ts";
++import type { CalendarEvent, ExternalCalendar } from "../../ports/calendar.ts";
+ 
+ const PRIVATE = new BlockList();
+ for (const [network, prefix] of [
+@@ -42,12 +42,14 @@ export type IcalOptions = {
+ };
+ 
+ const MAX_BYTES = 1_000_000;
++const CACHE_MS = 5 * 60_000;
+ 
+ export class IcalCalendar implements ExternalCalendar {
+   readonly #allowed: ReadonlySet<string>;
+   readonly #timeoutMs: number;
+   readonly #fetch: typeof fetch;
+   readonly #resolve: (host: string) => Promise<string[]>;
++  readonly #cache = new Map<string, { readonly until: number; readonly events: CalendarEvent[] }>();
+ 
+   constructor(options: IcalOptions) {
+     this.#allowed = new Set(options.allowedHosts.map((host) => host.toLowerCase()));
+@@ -58,7 +60,7 @@ export class IcalCalendar implements ExternalCalendar {
+       (async (host) => (await lookup(host, { all: true })).map((entry) => entry.address));
+   }
+ 
+-  async busySlots(calendarUrl: string, range: Slot): Promise<Slot[]> {
++  async busySlots(calendarUrl: string, range: Slot): Promise<CalendarEvent[]> {
+     const url = URL.canParse(calendarUrl) ? new URL(calendarUrl) : null;
+     if (url === null || url.protocol !== "https:" || !this.#allowed.has(url.hostname)) {
+       throw new UpstreamError("calendar", "this calendar address is not allowed");
+@@ -67,6 +69,12 @@ export class IcalCalendar implements ExternalCalendar {
+     if (addresses.length === 0 || addresses.some(isPrivateAddress)) {
+       throw new UpstreamError("calendar", "this calendar address is not allowed");
+     }
++    const now = Date.now();
++    const key = `${url.hostname} ${range.start.toISOString()} ${range.end.toISOString()}`;
++    const cached = this.#cache.get(key);
++    if (cached !== undefined && cached.until > now) {
++      return cached.events;
++    }
+     let response: Response;
+     try {
+       response = await this.#fetch(url, {
+@@ -83,7 +91,18 @@ export class IcalCalendar implements ExternalCalendar {
+     if (text.length > MAX_BYTES) {
+       throw new UpstreamError("calendar", "too large");
+     }
+-    return parseEvents(text).filter((event) => overlaps(event, range));
++    const events = parseEvents(text).filter((event) => overlaps(event, range));
++    this.#dropExpired(now);
++    this.#cache.set(key, { until: now + CACHE_MS, events });
++    return events;
++  }
++
++  #dropExpired(now: number): void {
++    for (const [key, entry] of this.#cache) {
++      if (entry.until <= now) {
++        this.#cache.delete(key);
++      }
++    }
+   }
+ }
+ 
+@@ -99,20 +118,24 @@ function toDate(value: string): Date | null {
+ }
+ 
+ /** Events with UTC start and end times; others are skipped. */
+-export function parseEvents(ical: string): Slot[] {
++export function parseEvents(ical: string): CalendarEvent[] {
+   const lines = ical.replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
+-  const events: Slot[] = [];
++  const events: CalendarEvent[] = [];
+   let start: Date | null = null;
+   let end: Date | null = null;
++  let title: string | undefined;
+   for (const line of lines) {
+     if (line === "BEGIN:VEVENT") {
+       start = end = null;
++      title = undefined;
+     } else if (line.startsWith("DTSTART")) {
+       start = toDate(line.slice(line.indexOf(":") + 1));
+     } else if (line.startsWith("DTEND")) {
+       end = toDate(line.slice(line.indexOf(":") + 1));
++    } else if (line.startsWith("SUMMARY")) {
++      title = line.slice(line.indexOf(":") + 1);
+     } else if (line === "END:VEVENT" && start !== null && end !== null && start < end) {
+-      events.push({ start, end });
++      events.push(title === undefined ? { start, end } : { start, end, title });
+     }
+   }
+   return events;
+diff --git a/src/app/assistant-tools.ts b/src/app/assistant-tools.ts
+index 541f8b1..7ba4c37 100644
+--- a/src/app/assistant-tools.ts
++++ b/src/app/assistant-tools.ts
+@@ -5,6 +5,7 @@ import { slot } from "../domain/slot.ts";
+ import type { ToolCall, ToolSpec } from "../ports/language-model.ts";
+ import type { RoomCatalog } from "../ports/rooms.ts";
+ import type { ListBookings } from "./list-bookings.ts";
++import type { ListCalendarEvents } from "./list-calendar-events.ts";
+ import type { SearchSlots } from "./search-slots.ts";
+ 
+ /** A booking the assistant suggests; the member confirms it in the interface. */
+@@ -37,6 +38,17 @@ export const assistantToolSpecs: readonly ToolSpec[] = [
+     description: "List the active bookings of the member's association.",
+     parameters: { type: "object", properties: {}, additionalProperties: false },
+   },
++  {
++    name: "list_calendar_events",
++    description:
++      "List the events of the association's own calendar on a day. They explain why a slot is not offered.",
++    parameters: {
++      type: "object",
++      properties: { day: { type: "string", description: "Day in Paris time, YYYY-MM-DD" } },
++      required: ["day"],
++      additionalProperties: false,
++    },
++  },
+   {
+     name: "propose_booking",
+     description: "Propose a booking to the member, who confirms it. This does not book anything.",
+@@ -57,6 +69,7 @@ export const assistantToolSpecs: readonly ToolSpec[] = [
+ export type AssistantToolsDeps = {
+   readonly searchSlots: SearchSlots;
+   readonly listBookings: ListBookings;
++  readonly listCalendarEvents: ListCalendarEvents;
+   readonly rooms: Pick<RoomCatalog, "findById">;
+ };
+ 
+@@ -120,6 +133,16 @@ export class AssistantTools {
+           })),
+         };
+       }
++      case "list_calendar_events": {
++        const events = await this.#deps.listCalendarEvents.execute(member, text(args, "day"));
++        return {
++          events: events.map((event) => ({
++            title: event.title ?? "(untitled)",
++            start: event.start.toISOString(),
++            end: event.end.toISOString(),
++          })),
++        };
++      }
+       case "propose_booking": {
+         const room = await this.#deps.rooms.findById(text(args, "roomId"));
+         if (room === null) {
+diff --git a/src/app/list-calendar-events.ts b/src/app/list-calendar-events.ts
+new file mode 100644
+index 0000000..a2d42db
+--- /dev/null
++++ b/src/app/list-calendar-events.ts
+@@ -0,0 +1,32 @@
++import type { Member } from "../domain/association.ts";
++import { NotFoundError } from "../domain/errors.ts";
++import { parisTime, slot } from "../domain/slot.ts";
++import type { CalendarEvent, ExternalCalendar } from "../ports/calendar.ts";
++import type { AssociationDirectory } from "../ports/directory.ts";
++
++export type ListCalendarEventsDeps = {
++  readonly associations: AssociationDirectory;
++  readonly calendar: ExternalCalendar;
++};
++
++/** The events of the member's association on a day, from its own calendar. */
++export class ListCalendarEvents {
++  readonly #deps: ListCalendarEventsDeps;
++
++  constructor(deps: ListCalendarEventsDeps) {
++    this.#deps = deps;
++  }
++
++  /** `day` is YYYY-MM-DD, Paris time. */
++  async execute(member: Member, day: string): Promise<CalendarEvent[]> {
++    const association = await this.#deps.associations.findById(member.associationId);
++    if (association === null) {
++      throw new NotFoundError("association");
++    }
++    if (association.calendarUrl === null) {
++      return [];
++    }
++    const wholeDay = slot(parisTime(day, 0), parisTime(day, 1440));
++    return this.#deps.calendar.busySlots(association.calendarUrl, wholeDay);
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index 91a2bb3..aa37853 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -14,6 +14,7 @@ import { AssistantTools } from "./app/assistant-tools.ts";
+ import { BookRoom } from "./app/book-room.ts";
+ import { CancelBooking } from "./app/cancel-booking.ts";
+ import { ListBookings } from "./app/list-bookings.ts";
++import { ListCalendarEvents } from "./app/list-calendar-events.ts";
+ import { SearchSlots } from "./app/search-slots.ts";
+ import { loadConfig } from "./config/env.ts";
+ import { assistantLimits, assistantModel } from "./config/models.ts";
+@@ -60,7 +61,12 @@ const server = createHttpServer({
+   askAssistant: new AskAssistant({
+     model: new MistralLanguageModel({ apiKey: config.mistralApiKey, model: assistantModel, logger }),
+     prompt: bookingAssistant,
+-    tools: new AssistantTools({ searchSlots, listBookings, rooms }),
++    tools: new AssistantTools({
++      searchSlots,
++      listBookings,
++      listCalendarEvents: new ListCalendarEvents({ associations, calendar }),
++      rooms,
++    }),
+     associations,
+     usage: new SqliteAssistantUsage(db),
+     clock,
+diff --git a/src/ports/calendar.ts b/src/ports/calendar.ts
+index 5ca419d..70dd721 100644
+--- a/src/ports/calendar.ts
++++ b/src/ports/calendar.ts
+@@ -1,9 +1,12 @@
+ import type { Slot } from "../domain/slot.ts";
+ 
++/** A slot taken in the calendar, with the title of the event when it has one. */
++export type CalendarEvent = Slot & { readonly title?: string };
++
+ export interface ExternalCalendar {
+   /**
+    * The busy slots of the calendar at `calendarUrl` that overlap `range`; [] when it has none.
+    * Throws an UpstreamError when the calendar cannot be read or is not allowed.
+    */
+-  busySlots(calendarUrl: string, range: Slot): Promise<Slot[]>;
++  busySlots(calendarUrl: string, range: Slot): Promise<CalendarEvent[]>;
+ }
+diff --git a/tests/adapters/http.test.ts b/tests/adapters/http.test.ts
+index c24458d..fe45337 100644
+--- a/tests/adapters/http.test.ts
++++ b/tests/adapters/http.test.ts
+@@ -6,6 +6,7 @@ import { AssistantTools } from "../../src/app/assistant-tools.ts";
+ import { BookRoom } from "../../src/app/book-room.ts";
+ import { CancelBooking } from "../../src/app/cancel-booking.ts";
+ import { ListBookings } from "../../src/app/list-bookings.ts";
++import { ListCalendarEvents } from "../../src/app/list-calendar-events.ts";
+ import { SearchSlots } from "../../src/app/search-slots.ts";
+ import { BookingPolicy } from "../../src/domain/policy.ts";
+ import { defaultRules } from "../../src/domain/rules.ts";
+@@ -48,7 +49,12 @@ async function start(): Promise<string> {
+     askAssistant: new AskAssistant({
+       model: new ScriptedModel([{ kind: "answer", reply: "Hello" }]),
+       prompt: bookingAssistant,
+-      tools: new AssistantTools({ searchSlots, listBookings, rooms }),
++      tools: new AssistantTools({
++        searchSlots,
++        listBookings,
++        listCalendarEvents: new ListCalendarEvents({ associations, calendar: new StaticCalendar() }),
++        rooms,
++      }),
+       associations,
+       usage: new InMemoryUsage(),
+       clock,
+diff --git a/tests/adapters/ical.test.ts b/tests/adapters/ical.test.ts
+index 6ea85ce..ca6f446 100644
+--- a/tests/adapters/ical.test.ts
++++ b/tests/adapters/ical.test.ts
+@@ -37,6 +37,14 @@ describe("iCal calendar", () => {
+     const busy = await ical.busySlots("https://calendar.example.org/choir.ics", day);
+     expect(busy.map((s) => s.start.toISOString())).toEqual(["2027-03-16T19:00:00.000Z"]);
+     expect(fetched[0]?.init?.redirect).toBe("error");
++    expect(busy[0]?.title).toBe("Rehearsal");
++  });
++
++  it("does not fetch the same calendar twice in five minutes", async () => {
++    const { ical, fetched } = calendar();
++    const first = await ical.busySlots("https://calendar.example.org/choir.ics", day);
++    expect(await ical.busySlots("https://calendar.example.org/choir.ics", day)).toEqual(first);
++    expect(fetched).toHaveLength(1);
+   });
+ 
+   it.each([
+diff --git a/tests/app/ask-assistant.test.ts b/tests/app/ask-assistant.test.ts
+index 48aa62f..dbbda3f 100644
+--- a/tests/app/ask-assistant.test.ts
++++ b/tests/app/ask-assistant.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
+ import { AskAssistant } from "../../src/app/ask-assistant.ts";
+ import { AssistantTools } from "../../src/app/assistant-tools.ts";
+ import { ListBookings } from "../../src/app/list-bookings.ts";
++import { ListCalendarEvents } from "../../src/app/list-calendar-events.ts";
+ import { SearchSlots } from "../../src/app/search-slots.ts";
+ import { BookingPolicy } from "../../src/domain/policy.ts";
+ import { defaultRules } from "../../src/domain/rules.ts";
+@@ -23,12 +24,19 @@ function assistant(turns: ModelTurn[], usage = new InMemoryUsage()) {
+   const bookings = new InMemoryBookings([booking(), booking({ id: "booking-choir", associationId: choir.id, requestedBy: dara.id })]);
+   const associations = new InMemoryAssociations([chess, choir]);
+   const clock = new FixedClock("2027-03-15T09:00:00Z");
++  const calendar = new StaticCalendar([
++    {
++      title: "Rehearsal",
++      start: new Date("2027-03-16T19:00:00Z"),
++      end: new Date("2027-03-16T21:00:00Z"),
++    },
++  ]);
+   const listBookings = new ListBookings(bookings);
+   const searchSlots = new SearchSlots({
+     rooms,
+     reader: bookings,
+     associations,
+-    calendar: new StaticCalendar(),
++    calendar,
+     clock,
+     policy: new BookingPolicy(defaultRules),
+   });
+@@ -36,7 +44,12 @@ function assistant(turns: ModelTurn[], usage = new InMemoryUsage()) {
+   const useCase = new AskAssistant({
+     model,
+     prompt: bookingAssistant,
+-    tools: new AssistantTools({ searchSlots, listBookings, rooms }),
++    tools: new AssistantTools({
++      searchSlots,
++      listBookings,
++      listCalendarEvents: new ListCalendarEvents({ associations, calendar }),
++      rooms,
++    }),
+     associations,
+     usage,
+     clock,
+@@ -95,6 +108,15 @@ describe("ask the assistant", () => {
+     expect(result?.content).not.toContain("booking-choir");
+   });
+ 
++  it("explains a missing slot with the association's calendar", async () => {
++    const { useCase, model } = assistant([
++      tools({ id: "c1", name: "list_calendar_events", arguments: { day: "2027-03-16" } }),
++      answer("You have a rehearsal from 20:00 to 22:00."),
++    ]);
++    await useCase.execute(dara, "Why is nothing free on Tuesday evening?");
++    expect(model.requests[1]?.messages.at(-1)?.content).toContain("Rehearsal");
++  });
++
+   it("returns a tool error to the model instead of failing", async () => {
+     const { useCase, model } = assistant([
+       tools({ id: "c1", name: "search_slots", arguments: { day: "tuesday" } }),
+diff --git a/tests/fakes/index.ts b/tests/fakes/index.ts
+index fa9b340..3fbe0aa 100644
+--- a/tests/fakes/index.ts
++++ b/tests/fakes/index.ts
+@@ -3,7 +3,7 @@ import type { Booking } from "../../src/domain/booking.ts";
+ import type { Room } from "../../src/domain/room.ts";
+ import { overlaps, type Slot } from "../../src/domain/slot.ts";
+ import type { BookingReader, BookingWriter } from "../../src/ports/bookings.ts";
+-import type { ExternalCalendar } from "../../src/ports/calendar.ts";
++import type { CalendarEvent, ExternalCalendar } from "../../src/ports/calendar.ts";
+ import type { AssociationDirectory, MemberDirectory } from "../../src/ports/directory.ts";
+ import type {
+   CompletionRequest,
+@@ -127,13 +127,13 @@ export class RecordingNotifier implements Notifier {
+ }
+ 
+ export class StaticCalendar implements ExternalCalendar {
+-  readonly #busy: readonly Slot[];
++  readonly #busy: readonly CalendarEvent[];
+ 
+-  constructor(busy: readonly Slot[] = []) {
++  constructor(busy: readonly CalendarEvent[] = []) {
+     this.#busy = busy;
+   }
+ 
+-  async busySlots(_url: string, range: Slot): Promise<Slot[]> {
++  async busySlots(_url: string, range: Slot): Promise<CalendarEvent[]> {
+     return this.#busy.filter((event) => overlaps(event, range));
+   }
+ }

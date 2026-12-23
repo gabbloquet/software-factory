@@ -1,0 +1,159 @@
+diff --git a/src/domain/holidays.ts b/src/domain/holidays.ts
+new file mode 100644
+index 0000000..8b91d1b
+--- /dev/null
++++ b/src/domain/holidays.ts
+@@ -0,0 +1,51 @@
++/** French public holidays with a fixed date, as MM-DD. */
++const FIXED = new Set([
++  "01-01",
++  "05-01",
++  "05-08",
++  "07-14",
++  "08-15",
++  "11-01",
++  "11-11",
++  "12-25",
++]);
++
++/** Days after Easter Sunday: Easter Monday, Ascension Day, Whit Monday. */
++const AFTER_EASTER = [1, 39, 50];
++
++/** Easter Sunday (Gregorian calendar, Meeus's algorithm), at midnight UTC. */
++export function easter(year: number): Date {
++  const a = year % 19;
++  const b = Math.floor(year / 100);
++  const c = year % 100;
++  const d = Math.floor(b / 4);
++  const e = b % 4;
++  const f = Math.floor((b + 8) / 25);
++  const g = Math.floor((b - f + 1) / 3);
++  const h = (19 * a + b - d - g + 15) % 30;
++  const i = Math.floor(c / 4);
++  const k = c % 4;
++  const l = (32 + 2 * e + 2 * i - h - k) % 7;
++  const m = Math.floor((a + 11 * h + 22 * l) / 451);
++  const month = Math.floor((h + l - 7 * m + 114) / 31);
++  const day = ((h + l - 7 * m + 114) % 31) + 1;
++  return new Date(Date.UTC(year, month - 1, day));
++}
++
++/** Whether `day` (YYYY-MM-DD) is a public holiday in France. */
++export function isPublicHoliday(day: string): boolean {
++  if (FIXED.has(day.slice(5))) {
++    return true;
++  }
++  const sunday = easter(Number(day.slice(0, 4)));
++  return AFTER_EASTER.some((offset) => {
++    const date = new Date(sunday);
++    date.setUTCDate(date.getUTCDate() + offset);
++    return date.toISOString().slice(0, 10) === day;
++  });
++}
++
++/** Whether `day` (YYYY-MM-DD) is a Sunday. */
++export function isSunday(day: string): boolean {
++  return new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
++}
+diff --git a/src/domain/rules.ts b/src/domain/rules.ts
+index 440aab7..d470790 100644
+--- a/src/domain/rules.ts
++++ b/src/domain/rules.ts
+@@ -1,4 +1,5 @@
+ import { isActive } from "./booking.ts";
++import { isPublicHoliday, isSunday } from "./holidays.ts";
+ import type { BookingRule } from "./policy.ts";
+ import { durationMinutes, localTime, overlaps } from "./slot.ts";
+ 
+@@ -42,8 +43,30 @@ export function maxDuration(minutes: number): BookingRule {
+   };
+ }
+ 
++const SUNDAY_CLOSES_AT = 18 * 60;
++
++/** On Sundays every room closes at 18:00, or earlier if it usually does. */
++export const sundayHours: BookingRule = {
++  name: "sunday-hours",
++  check({ slot }) {
++    const start = localTime(slot.start);
++    const end = localTime(slot.end);
++    const late = end.day !== start.day || end.minutes > SUNDAY_CLOSES_AT;
++    return isSunday(start.day) && late ? `rooms close at ${clock(SUNDAY_CLOSES_AT)} on Sundays` : null;
++  },
++};
++
++export const closedOnHolidays: BookingRule = {
++  name: "public-holidays",
++  check({ slot }) {
++    return isPublicHoliday(localTime(slot.start).day) ? "rooms are closed on public holidays" : null;
++  },
++};
++
+ export const defaultRules: readonly BookingRule[] = [
+   withinOpeningHours,
++  sundayHours,
++  closedOnHolidays,
+   withinCapacity,
+   noOverlap,
+   maxDuration(240),
+diff --git a/tests/domain/holidays.test.ts b/tests/domain/holidays.test.ts
+new file mode 100644
+index 0000000..5769fdd
+--- /dev/null
++++ b/tests/domain/holidays.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from "vitest";
++import { easter, isPublicHoliday, isSunday } from "../../src/domain/holidays.ts";
++
++describe("public holidays", () => {
++  it.each([
++    [2024, "2024-03-31"],
++    [2025, "2025-04-20"],
++    [2026, "2026-04-05"],
++    [2027, "2027-03-28"],
++    [2038, "2038-04-25"],
++  ])("Easter %i is %s", (year, day) => {
++    expect(easter(year).toISOString().slice(0, 10)).toBe(day);
++  });
++
++  it.each(["2027-01-01", "2027-07-14", "2027-03-29", "2027-05-06", "2027-05-17"])("%s is one", (day) => {
++    expect(isPublicHoliday(day)).toBe(true);
++  });
++
++  it.each(["2027-03-28", "2027-03-30", "2027-07-15"])("%s is not one", (day) => {
++    expect(isPublicHoliday(day)).toBe(false);
++  });
++
++  it("knows Sundays", () => {
++    expect(isSunday("2027-03-14")).toBe(true);
++    expect(isSunday("2027-03-15")).toBe(false);
++  });
++});
+diff --git a/tests/domain/policy.test.ts b/tests/domain/policy.test.ts
+index 729af2b..4db83bc 100644
+--- a/tests/domain/policy.test.ts
++++ b/tests/domain/policy.test.ts
+@@ -19,6 +19,23 @@ describe("booking policy", () => {
+     ]);
+   });
+ 
++  it("closes at 18:00 on Sundays", () => {
++    const until = (end: string) =>
++      policy.violations(
++        { room: greatHall, slot: slot(new Date("2027-03-14T15:00:00Z"), new Date(end)), attendees: 10 },
++        { existing: [] },
++      );
++    expect(until("2027-03-14T17:00:00Z")).toEqual([]);
++    expect(until("2027-03-14T17:30:00Z")).toEqual(["rooms close at 18:00 on Sundays"]);
++  });
++
++  it("refuses public holidays", () => {
++    const bastilleDay = slot(new Date("2027-07-14T08:00:00Z"), new Date("2027-07-14T09:00:00Z"));
++    expect(policy.violations({ room: greatHall, slot: bastilleDay, attendees: 10 }, { existing: [] })).toEqual([
++      "rooms are closed on public holidays",
++    ]);
++  });
++
+   it("refuses more people than the room holds", () => {
+     expect(policy.violations({ room: smallRoom, slot: tuesdayEvening, attendees: 13 }, { existing: [] })).toEqual([
+       "Small room holds at most 12 people",

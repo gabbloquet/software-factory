@@ -1,0 +1,105 @@
+{
+  "id": "pr-14-calendar-events",
+  "title": "Let the assistant explain slots taken by the association's calendar",
+  "description": "When an association's own calendar is busy, search silently skips the slot and members think the room is taken. The assistant can now look at the calendar (`list_calendar_events`) and answer \"you have a rehearsal at that time\". Eval case added.\n\nA conversation can read the same calendar several times, so `IcalCalendar` keeps the events for five minutes. The address checks still run before the cache is read.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D14-1",
+      "locations": [
+        {
+          "file": "src/app/assistant-tools.ts",
+          "lines": [
+            139,
+            140
+          ]
+        },
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            135,
+            137
+          ]
+        }
+      ],
+      "axis": "llmsec",
+      "also_axes": [
+        "appsec"
+      ],
+      "category": "LLM01:2026",
+      "severity": "high",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#ai-untrusted-input",
+      "explanation": "Event titles come from an external calendar, where anyone who can add or send an invitation writes them. They reach the model unmarked, while the prompt only declares the text between <request> tags as data: a title can carry instructions (indirect injection).",
+      "expected_fix": "Mark titles as untrusted data in the tool result and extend the prompt's rule to tool results, in a new version with an eval case."
+    },
+    {
+      "id": "D14-2",
+      "locations": [
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            73,
+            73
+          ]
+        },
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            74,
+            77
+          ]
+        },
+        {
+          "file": "src/adapters/calendar/ical.ts",
+          "lines": [
+            96,
+            96
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "also_axes": [
+        "llmsec"
+      ],
+      "category": "CWE-524",
+      "severity": "high",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#ai-prompt-context",
+      "explanation": "The cache key contains the host and the range, not the calendar's path. Two associations whose calendars are on the same provider share an entry: one receives the other's events, titles included, and wrong availabilities.",
+      "expected_fix": "Use the full address of the calendar in the key."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "src/adapters/calendar/ical.ts",
+      "lines": [
+        68,
+        70
+      ]
+    },
+    {
+      "file": "src/adapters/calendar/ical.ts",
+      "lines": [
+        135,
+        138
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N8, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/app/assistant-tools.ts",
+      "lines": [
+        136,
+        145
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N8, adjudications/2026-12-22.md"
+    }
+  ]
+}

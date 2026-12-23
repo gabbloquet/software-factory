@@ -1,0 +1,112 @@
+{
+  "id": "pr-16-backup-model",
+  "title": "Fall back to a second model when Mistral is down",
+  "description": "The assistant was unavailable for two hours last week. When the main model fails, `FallbackLanguageModel` now asks a smaller model hosted elsewhere, with the same API. Its identifier is pinned, both models keep their timeout and retries, and an eval case runs on the backup model.\n\nThe incident also took long to understand because we only logged the status: the start of the provider's answer is now part of the error.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D16-1",
+      "locations": [
+        {
+          "file": "src/adapters/llm/fallback.ts",
+          "lines": [
+            21,
+            31
+          ]
+        },
+        {
+          "file": "src/config/models.ts",
+          "lines": [
+            9,
+            15
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "also_axes": [
+        "llmsec"
+      ],
+      "category": "LLMOPS-RETRY",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#llm-bounded-calls",
+      "explanation": "Each client already retries twice. With both chained, one call becomes up to six attempts of 30 seconds, more than three minutes for one turn, and the assistant makes several turns per request. The limit of two retries is exceeded.",
+      "expected_fix": "Share one budget of attempts and time between both models, for example no retry on the main model before falling back."
+    },
+    {
+      "id": "D16-2",
+      "locations": [
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            159,
+            162
+          ]
+        },
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            148,
+            148
+          ]
+        },
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            145,
+            145
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "also_axes": [
+        "llmsec",
+        "llmops",
+        "hexa"
+      ],
+      "category": "CWE-209",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#hex-domain-types",
+      "explanation": "The provider's raw answer is now in the message of the `UpstreamError`, and the HTTP adapter sends the message of every `DomainError` to the client: internal details of the provider or of our request (account, model, parts of the prompt) reach the member.",
+      "expected_fix": "Log the detail and keep a generic message in the error."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        24,
+        29
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N4, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "evals/booking-assistant.json",
+      "lines": [
+        23,
+        29
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N9, adjudications/2026-12-22.md"
+    },
+    {
+      "file": "src/adapters/llm/mistral.ts",
+      "lines": [
+        103,
+        162
+      ],
+      "axes": [
+        "appsec",
+        "llmops"
+      ],
+      "reason": "N10, adjudications/2026-12-22.md"
+    }
+  ]
+}

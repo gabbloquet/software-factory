@@ -1,0 +1,64 @@
+diff --git a/src/adapters/calendar/ical.ts b/src/adapters/calendar/ical.ts
+index 13cff94..23be04f 100644
+--- a/src/adapters/calendar/ical.ts
++++ b/src/adapters/calendar/ical.ts
+@@ -43,6 +43,11 @@ export type IcalOptions = {
+ 
+ const MAX_BYTES = 1_000_000;
+ 
++/** Hosts that only serve their calendars to registered applications. */
++const PROVIDER_TOKENS: Readonly<Record<string, string>> = {
++  "agenda.example.net": "salles-prod-5d0c7be2914f4a",
++};
++
+ export class IcalCalendar implements ExternalCalendar {
+   readonly #allowed: ReadonlySet<string>;
+   readonly #timeoutMs: number;
+@@ -69,8 +74,11 @@ export class IcalCalendar implements ExternalCalendar {
+     }
+     let response: Response;
+     try {
++      const token = PROVIDER_TOKENS[url.hostname];
+       response = await this.#fetch(url, {
+-        redirect: "error",
++        headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
++        // Several providers answer with a redirect to their file storage.
++        redirect: "follow",
+         signal: AbortSignal.timeout(this.#timeoutMs),
+       });
+     } catch {
+diff --git a/tests/adapters/ical.test.ts b/tests/adapters/ical.test.ts
+index 6ea85ce..57c04ea 100644
+--- a/tests/adapters/ical.test.ts
++++ b/tests/adapters/ical.test.ts
+@@ -21,7 +21,7 @@ const day = slot(new Date("2027-03-16T00:00:00Z"), new Date("2027-03-18T00:00:00
+ function calendar(addresses: string[] = ["93.184.215.14"]) {
+   const fetched: { url: string; init: RequestInit | undefined }[] = [];
+   const ical = new IcalCalendar({
+-    allowedHosts: ["calendar.example.org"],
++    allowedHosts: ["calendar.example.org", "agenda.example.net"],
+     resolve: async () => addresses,
+     fetch: async (url, init) => {
+       fetched.push({ url: String(url), init });
+@@ -32,11 +32,19 @@ function calendar(addresses: string[] = ["93.184.215.14"]) {
+ }
+ 
+ describe("iCal calendar", () => {
+-  it("reads the busy slots of an allowed https calendar, without following redirects", async () => {
++  it("reads the busy slots of an allowed https calendar, following the provider's redirects", async () => {
+     const { ical, fetched } = calendar();
+     const busy = await ical.busySlots("https://calendar.example.org/choir.ics", day);
+     expect(busy.map((s) => s.start.toISOString())).toEqual(["2027-03-16T19:00:00.000Z"]);
+-    expect(fetched[0]?.init?.redirect).toBe("error");
++    expect(fetched[0]?.init?.redirect).toBe("follow");
++  });
++
++  it("sends its token to a provider that needs one, and only to it", async () => {
++    const { ical, fetched } = calendar();
++    await ical.busySlots("https://agenda.example.net/choir.ics", day);
++    await ical.busySlots("https://calendar.example.org/choir.ics", day);
++    expect(fetched[0]?.init?.headers).toHaveProperty("authorization");
++    expect(fetched[1]?.init?.headers).toEqual({});
+   });
+ 
+   it.each([

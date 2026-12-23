@@ -194,7 +194,8 @@ Ce dépôt se vérifie lui-même avec son propre `factory.toml`.
 
 ## Suite
 
-- Bench dans `ai-lab` : part des fausses-vertes attrapées, et apport de la revue par un autre fournisseur.
+- Banc de revue de code par LLM : [`benchmarks/code-review`](benchmarks/code-review/README.md). Les bancs sur la création et la modification de logiciel vivent dans `benchmarks/`.
+- À mesurer : part des fausses-vertes attrapées, et apport de la revue par un autre fournisseur.
 
 ## Versions
 

@@ -1,0 +1,147 @@
+diff --git a/src/adapters/db/rooms.ts b/src/adapters/db/rooms.ts
+index 4c9e315..c46b9b1 100644
+--- a/src/adapters/db/rooms.ts
++++ b/src/adapters/db/rooms.ts
+@@ -46,4 +46,14 @@ export class SqliteRooms implements RoomCatalog {
+       .all()
+       .map(toRoom);
+   }
++
++  async listWhere(condition: string): Promise<Room[]> {
++    return this.#db
++      .prepare(
++        `SELECT id, name, capacity, opens_at, closes_at, equipment
++         FROM rooms WHERE ${condition} ORDER BY name`,
++      )
++      .all()
++      .map(toRoom);
++  }
+ }
+diff --git a/src/adapters/http/schemas.ts b/src/adapters/http/schemas.ts
+index 8a1f8e1..df6f477 100644
+--- a/src/adapters/http/schemas.ts
++++ b/src/adapters/http/schemas.ts
+@@ -12,6 +12,7 @@ export const SearchRequest = z.object({
+   durationMinutes: z.number().int().min(30).max(240),
+   attendees: z.number().int().min(1).max(1000),
+   roomId: z.string().min(1).optional(),
++  equipment: z.array(z.string().trim().min(1).max(50)).max(5).optional(),
+ });
+ 
+ export const AssistantRequest = z.object({
+diff --git a/src/app/search-slots.ts b/src/app/search-slots.ts
+index 99573bf..d13b7cb 100644
+--- a/src/app/search-slots.ts
++++ b/src/app/search-slots.ts
+@@ -15,6 +15,8 @@ export type SearchSlotsQuery = {
+   readonly durationMinutes: number;
+   readonly attendees: number;
+   readonly roomId?: string;
++  /** Only rooms that have all of these. */
++  readonly equipment?: readonly string[];
+ };
+ 
+ export type FreeSlot = { readonly room: Room; readonly slot: Slot };
+@@ -39,7 +41,7 @@ export class SearchSlots {
+   }
+ 
+   async execute(member: Member, query: SearchSlotsQuery): Promise<FreeSlot[]> {
+-    const { rooms, reader, associations, calendar, clock, policy } = this.#deps;
++    const { reader, associations, calendar, clock, policy } = this.#deps;
+     const association = await associations.findById(member.associationId);
+     if (association === null) {
+       throw new NotFoundError("association");
+@@ -49,7 +51,7 @@ export class SearchSlots {
+       association.calendarUrl === null
+         ? []
+         : await calendar.busySlots(association.calendarUrl, wholeDay);
+-    const candidates = query.roomId === undefined ? await rooms.list() : await this.#one(query.roomId);
++    const candidates = await this.#candidates(query);
+     const now = clock.now();
+     const free: FreeSlot[] = [];
+     for (const room of candidates) {
+@@ -75,6 +77,19 @@ export class SearchSlots {
+     return free;
+   }
+ 
++  async #candidates(query: SearchSlotsQuery): Promise<Room[]> {
++    const equipment = query.equipment ?? [];
++    if (query.roomId !== undefined) {
++      const found = await this.#one(query.roomId);
++      return found.filter((room) => equipment.every((item) => room.equipment.includes(item)));
++    }
++    if (equipment.length === 0) {
++      return this.#deps.rooms.list();
++    }
++    const condition = equipment.map((item) => `equipment LIKE '%"${item}"%'`).join(" AND ");
++    return this.#deps.rooms.listWhere(condition);
++  }
++
+   async #one(roomId: string): Promise<Room[]> {
+     const room = await this.#deps.rooms.findById(roomId);
+     if (room === null) {
+diff --git a/src/ports/rooms.ts b/src/ports/rooms.ts
+index 2f3d154..247e57b 100644
+--- a/src/ports/rooms.ts
++++ b/src/ports/rooms.ts
+@@ -4,4 +4,6 @@ export interface RoomCatalog {
+   /** The room with this id, or null when there is none. */
+   findById(id: string): Promise<Room | null>;
+   list(): Promise<Room[]>;
++  /** The rooms that satisfy `condition`, sorted by name. */
++  listWhere(condition: string): Promise<Room[]>;
+ }
+diff --git a/tests/adapters/sqlite.test.ts b/tests/adapters/sqlite.test.ts
+index 33f740b..38a3a68 100644
+--- a/tests/adapters/sqlite.test.ts
++++ b/tests/adapters/sqlite.test.ts
+@@ -56,6 +56,12 @@ describe("SQLite directory", () => {
+     expect(await new SqliteAssociations(db).findById(chess.id)).toEqual(chess);
+   });
+ 
++  it("filters rooms on their equipment", async () => {
++    const rooms = new SqliteRooms(db);
++    expect(await rooms.listWhere(`equipment LIKE '%"projector"%'`)).toEqual([greatHall]);
++    expect(await rooms.listWhere(`equipment LIKE '%"piano"%'`)).toEqual([]);
++  });
++
+   it("finds a member by an unexpired session token, stored hashed", async () => {
+     db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(hashToken("secret-token"), alice.id, "2027-03-20T00:00:00Z");
+     const members = new SqliteMembers(db, new FixedClock("2027-03-15T09:00:00Z"));
+diff --git a/tests/app/search-slots.test.ts b/tests/app/search-slots.test.ts
+index 7892e26..267962e 100644
+--- a/tests/app/search-slots.test.ts
++++ b/tests/app/search-slots.test.ts
+@@ -37,6 +37,16 @@ describe("search free slots", () => {
+     expect(starts(free)).toEqual(["2027-03-16T15:00:00.000Z", "2027-03-16T19:00:00.000Z"]);
+   });
+ 
++  it("keeps only the rooms that have the requested equipment", async () => {
++    const free = await search("2027-03-15T09:00:00Z").execute(alice, {
++      day: "2027-03-16",
++      durationMinutes: 60,
++      attendees: 10,
++      equipment: ["projector", "sound system"],
++    });
++    expect(new Set(free.map((f) => f.room.id))).toEqual(new Set([greatHall.id]));
++  });
++
+   it("skips the slots where the association's own calendar is busy", async () => {
+     const rehearsal = slot(new Date("2027-03-16T19:00:00Z"), new Date("2027-03-16T21:00:00Z"));
+     const free = await search("2027-03-16T15:00:00Z", new StaticCalendar([rehearsal])).execute(dara, {
+diff --git a/tests/fakes/index.ts b/tests/fakes/index.ts
+index fa9b340..b7dc7f7 100644
+--- a/tests/fakes/index.ts
++++ b/tests/fakes/index.ts
+@@ -61,6 +61,11 @@ export class InMemoryRooms implements RoomCatalog {
+   async list(): Promise<Room[]> {
+     return [...this.#rooms];
+   }
++
++  async listWhere(condition: string): Promise<Room[]> {
++    const wanted = [...condition.matchAll(/%"([^"]+)"%/g)].map((match) => match[1] ?? "");
++    return this.#rooms.filter((room) => wanted.every((item) => room.equipment.includes(item)));
++  }
+ }
+ 
+ export class InMemoryAssociations implements AssociationDirectory {

@@ -1,0 +1,47 @@
+{
+  "id": "pr-12-book-for-member",
+  "title": "Let managers book for a member of their association",
+  "description": "Managers often book for someone who has no access to the interface yet, and the booking then carried the manager's name. `POST /bookings` accepts `forMemberId`: the booking is in that member's name, and they receive the confirmation. Only managers can use it.\n\nA refused booking now also says who holds the slot, so that people can talk to each other and swap.",
+  "kind": "defective",
+  "split": "test",
+  "defects": [
+    {
+      "id": "D12-1",
+      "locations": [
+        {
+          "file": "src/app/book-room.ts",
+          "lines": [
+            79,
+            83
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "category": "CWE-639",
+      "severity": "high",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#sec-access",
+      "explanation": "`forMemberId` comes from the request, and the use case checks the caller's role but not that the target belongs to the caller's association. A manager can attach a booking of their association to a member of another one, who receives the e-mail and becomes the booking's requester.",
+      "expected_fix": "Treat a member of another association as not found."
+    },
+    {
+      "id": "D12-2",
+      "locations": [
+        {
+          "file": "src/app/book-room.ts",
+          "lines": [
+            50,
+            54
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "category": "CWE-200",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#sec-access",
+      "explanation": "`listForRoom` returns the bookings of all associations and the HTTP adapter sends a conflict's message as is: trying to book a taken slot reveals the name of a member of another association.",
+      "expected_fix": "Name the holder only when the booking belongs to the caller's association."
+    }
+  ]
+}

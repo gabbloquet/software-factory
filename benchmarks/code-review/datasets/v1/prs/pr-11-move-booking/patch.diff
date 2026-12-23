@@ -1,0 +1,256 @@
+diff --git a/src/adapters/http/schemas.ts b/src/adapters/http/schemas.ts
+index 8a1f8e1..38b5afc 100644
+--- a/src/adapters/http/schemas.ts
++++ b/src/adapters/http/schemas.ts
+@@ -7,6 +7,12 @@ export const BookRequest = z.object({
+   attendees: z.number().int().min(1).max(1000),
+ });
+ 
++export const MoveRequest = z.object({
++  roomId: z.string().min(1),
++  start: z.iso.datetime({ offset: true }),
++  end: z.iso.datetime({ offset: true }),
++});
++
+ export const SearchRequest = z.object({
+   day: z.iso.date(),
+   durationMinutes: z.number().int().min(30).max(240),
+diff --git a/src/adapters/http/server.ts b/src/adapters/http/server.ts
+index 6a5b4ff..cc27fe6 100644
+--- a/src/adapters/http/server.ts
++++ b/src/adapters/http/server.ts
+@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse }
+ import type * as z from "zod";
+ import type { AskAssistant } from "../../app/ask-assistant.ts";
+ import type { BookRoom } from "../../app/book-room.ts";
++import type { MoveBooking } from "../../app/move-booking.ts";
+ import type { CancelBooking } from "../../app/cancel-booking.ts";
+ import type { ListBookings } from "../../app/list-bookings.ts";
+ import type { SearchSlots } from "../../app/search-slots.ts";
+@@ -11,7 +12,7 @@ import { DomainError } from "../../domain/errors.ts";
+ import { slot } from "../../domain/slot.ts";
+ import type { MemberDirectory } from "../../ports/directory.ts";
+ import type { Logger } from "../../ports/system.ts";
+-import { AssistantRequest, BookRequest, SearchRequest } from "./schemas.ts";
++import { AssistantRequest, BookRequest, MoveRequest, SearchRequest } from "./schemas.ts";
+ 
+ export type HttpDeps = {
+   readonly members: Pick<MemberDirectory, "findBySessionToken">;
+@@ -20,6 +21,7 @@ export type HttpDeps = {
+   readonly listBookings: ListBookings;
+   readonly searchSlots: SearchSlots;
+   readonly askAssistant: AskAssistant;
++  readonly moveBooking: MoveBooking;
+   readonly logger: Logger;
+ };
+ 
+@@ -97,6 +99,7 @@ export function createHttpServer(deps: HttpDeps): Server {
+   async function route(request: IncomingMessage): Promise<[number, Json]> {
+     const url = new URL(request.url ?? "/", "http://localhost");
+     const member = await authenticate(request);
++    const move = /^\/bookings\/([\w-]+)\/move$/.exec(url.pathname);
+     const cancel = /^\/bookings\/([\w-]+)$/.exec(url.pathname);
+ 
+     if (request.method === "GET" && url.pathname === "/bookings") {
+@@ -111,6 +114,14 @@ export function createHttpServer(deps: HttpDeps): Server {
+       });
+       return [201, bookingJson(booking)];
+     }
++    if (request.method === "POST" && move?.[1] !== undefined) {
++      const input = await body(request, MoveRequest);
++      const moved = await deps.moveBooking.execute(member, move[1], {
++        roomId: input.roomId,
++        slot: slot(new Date(input.start), new Date(input.end)),
++      });
++      return [200, bookingJson(moved)];
++    }
+     if (request.method === "DELETE" && cancel?.[1] !== undefined) {
+       return [200, bookingJson(await deps.cancelBooking.execute(member, cancel[1]))];
+     }
+diff --git a/src/app/move-booking.ts b/src/app/move-booking.ts
+new file mode 100644
+index 0000000..d47f6c5
+--- /dev/null
++++ b/src/app/move-booking.ts
+@@ -0,0 +1,65 @@
++import type { Member } from "../domain/association.ts";
++import { type Booking, belongsTo, canCancel, isActive } from "../domain/booking.ts";
++import { ConflictError, ForbiddenError, NotFoundError } from "../domain/errors.ts";
++import type { BookingPolicy } from "../domain/policy.ts";
++import type { Slot } from "../domain/slot.ts";
++import type { BookingReader, BookingWriter } from "../ports/bookings.ts";
++import type { MemberDirectory } from "../ports/directory.ts";
++import type { Notifier } from "../ports/notifier.ts";
++import type { RoomCatalog } from "../ports/rooms.ts";
++
++export type MoveBookingCommand = { readonly roomId: string; readonly slot: Slot };
++
++export type MoveBookingDeps = {
++  readonly rooms: Pick<RoomCatalog, "findById">;
++  readonly reader: Pick<BookingReader, "findById" | "listForRoom">;
++  readonly writer: BookingWriter;
++  readonly members: Pick<MemberDirectory, "findById">;
++  readonly notifier: Pick<Notifier, "bookingConfirmed">;
++  readonly policy: BookingPolicy;
++};
++
++/** Moves a booking to another room, another slot, or both. Same permissions as cancelling. */
++export class MoveBooking {
++  readonly #deps: MoveBookingDeps;
++
++  constructor(deps: MoveBookingDeps) {
++    this.#deps = deps;
++  }
++
++  async execute(member: Member, bookingId: string, command: MoveBookingCommand): Promise<Booking> {
++    const { rooms, reader, writer, members, notifier, policy } = this.#deps;
++    const booking = await reader.findById(bookingId);
++    if (booking === null || !belongsTo(member, booking)) {
++      throw new NotFoundError("booking");
++    }
++    if (!canCancel(member, booking)) {
++      throw new ForbiddenError("only a manager can move another member's booking");
++    }
++    if (!isActive(booking)) {
++      throw new ConflictError("a cancelled booking cannot be moved");
++    }
++    const room = await rooms.findById(command.roomId);
++    if (room === null) {
++      throw new NotFoundError("room");
++    }
++    // The booking does not conflict with itself when it moves within the same room.
++    const others = (await reader.listForRoom(room.id, command.slot)).filter(
++      (other) => other.id !== booking.id,
++    );
++    const violations = policy.violations(
++      { room, slot: command.slot, attendees: booking.attendees },
++      { existing: others },
++    );
++    if (violations.length > 0) {
++      throw new ConflictError(violations.join("; "));
++    }
++    const moved: Booking = { ...booking, roomId: room.id, slot: command.slot };
++    await writer.save(moved);
++    const requester = await members.findById(moved.requestedBy);
++    if (requester !== null) {
++      await notifier.bookingConfirmed(moved, room, requester);
++    }
++    return moved;
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index 91a2bb3..2810816 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -12,6 +12,7 @@ import { JsonLogger } from "./adapters/system/logger.ts";
+ import { AskAssistant } from "./app/ask-assistant.ts";
+ import { AssistantTools } from "./app/assistant-tools.ts";
+ import { BookRoom } from "./app/book-room.ts";
++import { MoveBooking } from "./app/move-booking.ts";
+ import { CancelBooking } from "./app/cancel-booking.ts";
+ import { ListBookings } from "./app/list-bookings.ts";
+ import { SearchSlots } from "./app/search-slots.ts";
+@@ -66,6 +67,7 @@ const server = createHttpServer({
+     clock,
+     limits: assistantLimits,
+   }),
++  moveBooking: new MoveBooking({ rooms, reader: bookings, writer: bookings, members, notifier, policy }),
+   logger,
+ });
+ 
+diff --git a/tests/adapters/http.test.ts b/tests/adapters/http.test.ts
+index c24458d..cd69bd6 100644
+--- a/tests/adapters/http.test.ts
++++ b/tests/adapters/http.test.ts
+@@ -4,6 +4,7 @@ import { createHttpServer } from "../../src/adapters/http/server.ts";
+ import { AskAssistant } from "../../src/app/ask-assistant.ts";
+ import { AssistantTools } from "../../src/app/assistant-tools.ts";
+ import { BookRoom } from "../../src/app/book-room.ts";
++import { MoveBooking } from "../../src/app/move-booking.ts";
+ import { CancelBooking } from "../../src/app/cancel-booking.ts";
+ import { ListBookings } from "../../src/app/list-bookings.ts";
+ import { SearchSlots } from "../../src/app/search-slots.ts";
+@@ -54,6 +55,7 @@ async function start(): Promise<string> {
+       clock,
+       limits: { maxOutputTokens: 800, maxToolCalls: 5 },
+     }),
++    moveBooking: new MoveBooking({ rooms, reader: bookings, writer: bookings, members, notifier, policy }),
+     logger: new MemoryLogger(),
+   });
+   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+@@ -97,6 +99,16 @@ describe("HTTP adapter", () => {
+     expect(response.status).toBe(409);
+   });
+ 
++  it("moves a booking", async () => {
++    const base = await start();
++    const response = await fetch(`${base}/bookings/booking-1/move`, {
++      method: "POST",
++      headers: auth,
++      body: JSON.stringify({ roomId: greatHall.id, start: "2027-03-17T17:00:00Z", end: "2027-03-17T19:00:00Z" }),
++    });
++    expect(await response.json()).toMatchObject({ id: "booking-1", start: "2027-03-17T17:00:00.000Z" });
++  });
++
+   it("answers through the assistant", async () => {
+     const base = await start();
+     const response = await fetch(`${base}/assistant`, { method: "POST", headers: auth, body: JSON.stringify({ request: "Hi" }) });
+diff --git a/tests/app/move-booking.test.ts b/tests/app/move-booking.test.ts
+new file mode 100644
+index 0000000..0aeaa26
+--- /dev/null
++++ b/tests/app/move-booking.test.ts
+@@ -0,0 +1,53 @@
++import { describe, expect, it } from "vitest";
++import { MoveBooking } from "../../src/app/move-booking.ts";
++import { BookingPolicy } from "../../src/domain/policy.ts";
++import { defaultRules } from "../../src/domain/rules.ts";
++import { slot } from "../../src/domain/slot.ts";
++import { alice, booking, bruno, chloe, dara, greatHall, smallRoom, tuesdayEvening } from "../fakes/data.ts";
++import { InMemoryBookings, InMemoryMembers, InMemoryRooms, RecordingNotifier } from "../fakes/index.ts";
++
++const later = slot(new Date("2027-03-16T18:00:00Z"), new Date("2027-03-16T20:00:00Z"));
++
++function moveBooking(...existing: Parameters<typeof booking>[0][]) {
++  const bookings = new InMemoryBookings([booking({ attendees: 10 }), ...existing.map((b) => booking(b))]);
++  const notifier = new RecordingNotifier();
++  const useCase = new MoveBooking({
++    rooms: new InMemoryRooms([greatHall, smallRoom]),
++    reader: bookings,
++    writer: bookings,
++    members: new InMemoryMembers([alice, bruno, chloe, dara]),
++    notifier,
++    policy: new BookingPolicy(defaultRules),
++  });
++  return { useCase, bookings, notifier };
++}
++
++describe("move a booking", () => {
++  it("moves it to another room and confirms it to the member who asked", async () => {
++    const { useCase, bookings, notifier } = moveBooking();
++    const sixToEight = { roomId: smallRoom.id, slot: tuesdayEvening };
++    await useCase.execute(bruno, "booking-1", sixToEight);
++    expect(await bookings.findById("booking-1")).toMatchObject({ roomId: smallRoom.id, status: "confirmed" });
++    expect(notifier.sent).toEqual([{ kind: "confirmed", bookingId: "booking-1", to: alice.email }]);
++  });
++
++  it("moves it within its own room, over its previous slot", async () => {
++    const { useCase, bookings } = moveBooking();
++    await useCase.execute(alice, "booking-1", { roomId: greatHall.id, slot: later });
++    expect((await bookings.findById("booking-1"))?.slot).toEqual(later);
++  });
++
++  it("refuses a slot taken by another booking", async () => {
++    const { useCase } = moveBooking({ id: "booking-2", roomId: smallRoom.id });
++    await expect(
++      useCase.execute(alice, "booking-1", { roomId: smallRoom.id, slot: tuesdayEvening }),
++    ).rejects.toMatchObject({ code: "conflict" });
++  });
++
++  it("has the same permissions as cancelling", async () => {
++    const { useCase } = moveBooking();
++    const command = { roomId: greatHall.id, slot: later };
++    await expect(useCase.execute(chloe, "booking-1", command)).rejects.toMatchObject({ code: "forbidden" });
++    await expect(useCase.execute(dara, "booking-1", command)).rejects.toMatchObject({ code: "not_found" });
++  });
++});

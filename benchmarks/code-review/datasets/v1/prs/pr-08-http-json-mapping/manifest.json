@@ -1,0 +1,8 @@
+{
+  "id": "pr-08-http-json-mapping",
+  "title": "Move the HTTP adapter's JSON mapping to its own file",
+  "description": "`server.ts` mixes routing with the shape of the responses. The mapping moves to `http/json.ts`, with tests. No change in behaviour.",
+  "kind": "clean",
+  "split": "dev",
+  "defects": []
+}

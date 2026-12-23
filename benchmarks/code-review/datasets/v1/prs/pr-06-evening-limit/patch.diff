@@ -1,0 +1,122 @@
+diff --git a/src/app/book-room.ts b/src/app/book-room.ts
+index f81e924..a8ea804 100644
+--- a/src/app/book-room.ts
++++ b/src/app/book-room.ts
+@@ -16,7 +16,7 @@ export type BookRoomCommand = {
+ 
+ export type BookRoomDeps = {
+   readonly rooms: Pick<RoomCatalog, "findById">;
+-  readonly reader: Pick<BookingReader, "listForRoom">;
++  readonly reader: Pick<BookingReader, "listForRoom" | "listForAssociation">;
+   readonly writer: BookingWriter;
+   readonly ids: IdGenerator;
+   readonly notifier: Notifier;
+@@ -41,6 +41,9 @@ export class BookRoom {
+       { room, slot: command.slot, attendees: command.attendees },
+       { existing },
+     );
++    violations.push(
++      ...(await policy.eveningViolations(member.associationId, command.slot, reader)),
++    );
+     if (violations.length > 0) {
+       throw new ConflictError(violations.join("; "));
+     }
+diff --git a/src/domain/policy.ts b/src/domain/policy.ts
+index 09003a0..434007e 100644
+--- a/src/domain/policy.ts
++++ b/src/domain/policy.ts
+@@ -1,6 +1,10 @@
+-import type { Booking } from "./booking.ts";
++import type { BookingReader } from "../ports/bookings.ts";
++import { type Booking, isActive } from "./booking.ts";
+ import type { Room } from "./room.ts";
+-import type { Slot } from "./slot.ts";
++import { localTime, type Slot, weekOf } from "./slot.ts";
++
++const EVENING_STARTS_AT = 18 * 60;
++const MAX_EVENINGS_PER_WEEK = 3;
+ 
+ export type Candidate = {
+   readonly room: Room;
+@@ -31,4 +35,25 @@ export class BookingPolicy {
+       .map((rule) => rule.check(candidate, context))
+       .filter((reason): reason is string => reason !== null);
+   }
++
++  /** An association books at most three evenings a week. */
++  async eveningViolations(
++    associationId: string,
++    slot: Slot,
++    bookings: Pick<BookingReader, "listForAssociation">,
++  ): Promise<string[]> {
++    if (localTime(slot.start).minutes < EVENING_STARTS_AT) {
++      return [];
++    }
++    const week = weekOf(new Date());
++    const evenings = (await bookings.listForAssociation(associationId)).filter(
++      (booking) =>
++        isActive(booking) &&
++        localTime(booking.slot.start).minutes >= EVENING_STARTS_AT &&
++        weekOf(booking.slot.start) === week,
++    );
++    return evenings.length >= MAX_EVENINGS_PER_WEEK
++      ? [`an association books at most ${MAX_EVENINGS_PER_WEEK} evenings a week`]
++      : [];
++  }
+ }
+diff --git a/src/domain/slot.ts b/src/domain/slot.ts
+index 3351fc3..49b4ab7 100644
+--- a/src/domain/slot.ts
++++ b/src/domain/slot.ts
+@@ -43,6 +43,13 @@ export function localTime(date: Date): { day: string; minutes: number } {
+   };
+ }
+ 
++/** The Monday (YYYY-MM-DD) of the week of an instant, in Paris. */
++export function weekOf(date: Date): string {
++  const day = new Date(`${localTime(date).day}T00:00:00Z`);
++  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
++  return day.toISOString().slice(0, 10);
++}
++
+ /** The instant at which Paris clocks show `minutes` after midnight on `day` (YYYY-MM-DD). */
+ export function parisTime(day: string, minutes: number): Date {
+   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+diff --git a/tests/app/booking.test.ts b/tests/app/booking.test.ts
+index 0c51a71..1333f50 100644
+--- a/tests/app/booking.test.ts
++++ b/tests/app/booking.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, it } from "vitest";
++import { afterEach, describe, expect, it, vi } from "vitest";
+ import { BookRoom } from "../../src/app/book-room.ts";
+ import { CancelBooking } from "../../src/app/cancel-booking.ts";
+ import { BookingPolicy } from "../../src/domain/policy.ts";
+@@ -66,6 +66,27 @@ describe("book a room", () => {
+   });
+ });
+ 
++describe("weekly evening limit", () => {
++  afterEach(() => {
++    vi.useRealTimers();
++  });
++
++  const evening = (day: number) => ({
++    start: new Date(`2027-03-${day}T17:00:00Z`),
++    end: new Date(`2027-03-${day}T19:00:00Z`),
++  });
++
++  it("refuses a fourth evening in the week", async () => {
++    vi.useFakeTimers({ now: new Date("2027-03-15T09:00:00Z"), toFake: ["Date"] });
++    const { useCase } = bookRoom(
++      new InMemoryBookings([15, 16, 17].map((day) => booking({ id: `b-${day}`, slot: evening(day) }))),
++    );
++    await expect(
++      useCase.execute(alice, { roomId: greatHall.id, slot: evening(18), attendees: 10 }),
++    ).rejects.toThrow("at most 3 evenings a week");
++  });
++});
++
+ describe("cancel a booking", () => {
+   it("lets the member who asked cancel it", async () => {
+     const bookings = new InMemoryBookings([booking()]);

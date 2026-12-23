@@ -1,0 +1,38 @@
+{
+  "id": "pr-10-room-planning",
+  "title": "Show the planning of a room",
+  "description": "Members ask why a room is not offered on a given day. `GET /rooms/:id/planning?day=YYYY-MM-DD` shows when it is taken, and which of these bookings are theirs (`ours`).\n\nFor the other bookings, a member only needs to know that the time is taken.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D10-1",
+      "locations": [
+        {
+          "file": "src/adapters/http/server.ts",
+          "lines": [
+            126,
+            126
+          ]
+        },
+        {
+          "file": "src/app/room-planning.ts",
+          "lines": [
+            30,
+            30
+          ]
+        }
+      ],
+      "axis": "appsec",
+      "also_axes": [
+        "hexa"
+      ],
+      "category": "CWE-200",
+      "severity": "medium",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#sec-access",
+      "explanation": "`listForRoom` returns the bookings of every association, and the route sends them through `bookingJson`: a member receives the id, the number of attendees and the status of other associations' bookings. The description says they only need to know the time is taken, and `CancelBooking` takes care not to reveal these ids.",
+      "expected_fix": "Return only the slot for bookings that are not the member's association's."
+    }
+  ]
+}

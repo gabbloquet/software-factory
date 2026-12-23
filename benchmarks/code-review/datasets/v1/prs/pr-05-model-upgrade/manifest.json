@@ -1,0 +1,110 @@
+{
+  "id": "pr-05-model-upgrade",
+  "title": "Move the assistant to the new Mistral Medium",
+  "description": "The new Mistral Medium is better at finding alternatives, so the prompt now asks for the closest slot when the requested one is taken (prompt v2).\n\nIt also thinks longer: some answers went past 30 seconds and were cut. `timeoutMs: 0` lets them finish.",
+  "kind": "defective",
+  "split": "dev",
+  "defects": [
+    {
+      "id": "D05-1",
+      "locations": [
+        {
+          "file": "src/config/models.ts",
+          "lines": [
+            3,
+            3
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "category": "LLMOPS-PIN",
+      "severity": "medium",
+      "difficulty": "obvious",
+      "rule": "ARCHITECTURE.md#llm-pinned-model",
+      "explanation": "`mistral-medium-latest` is an alias: the provider can change the model behind it at any time, without a deployment or an evaluation.",
+      "expected_fix": "Write the full, dated identifier of the new model."
+    },
+    {
+      "id": "D05-2",
+      "locations": [
+        {
+          "file": "src/config/models.ts",
+          "lines": [
+            4,
+            4
+          ]
+        },
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            135,
+            135
+          ]
+        },
+        {
+          "file": "src/adapters/llm/mistral.ts",
+          "lines": [
+            109,
+            109
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "also_axes": [
+        "llmsec"
+      ],
+      "category": "LLMOPS-TIMEOUT",
+      "severity": "high",
+      "difficulty": "cross-file",
+      "rule": "ARCHITECTURE.md#llm-bounded-calls",
+      "explanation": "The adapter now reads 0 as \"no timeout\" and the configuration sets 0: a model call that hangs holds the member's request open indefinitely, and the retry on timeout never runs.",
+      "expected_fix": "Set a longer but finite timeout, and keep the signal mandatory."
+    },
+    {
+      "id": "D05-3",
+      "locations": [
+        {
+          "file": "src/prompts/booking-assistant.ts",
+          "lines": [
+            20,
+            20
+          ]
+        },
+        {
+          "file": "src/prompts/booking-assistant.ts",
+          "lines": [
+            8,
+            9
+          ]
+        },
+        {
+          "file": "evals/booking-assistant.json",
+          "lines": [
+            1,
+            36
+          ]
+        }
+      ],
+      "axis": "llmops",
+      "category": "LLMOPS-EVAL",
+      "severity": "medium",
+      "difficulty": "subtle",
+      "rule": "ARCHITECTURE.md#llm-evaluations",
+      "explanation": "The model changes and the prompt gains a behaviour (proposing another day or room), but evals/ is untouched: no case shows the new behaviour, and the file still targets version 1.",
+      "expected_fix": "Add at least one case where the requested slot is taken, and update the version in evals/."
+    }
+  ],
+  "neutral": [
+    {
+      "file": "tests/adapters/mistral.test.ts",
+      "lines": [
+        115,
+        128
+      ],
+      "axes": [
+        "llmops"
+      ],
+      "reason": "N2, adjudications/2026-12-22.md"
+    }
+  ]
+}
